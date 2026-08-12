@@ -1,5 +1,5 @@
 import {
-  DEMO_VAULT_DATA,
+  EMPTY_VAULT_DATA,
   formatBitwardenPayload,
   parseBitwardenJson,
   syncBitwardenVaultApi,
@@ -8,7 +8,7 @@ import {
   decryptPassword,
   VaultData
 } from './bitwarden';
-import { encryptPayload, decryptString, getSymmetricKey, deriveMasterPasswordHash } from './crypto';
+import { encryptPayload } from './crypto';
 import { BitwardenVaultItem, HardwareTransmissionMode } from './types';
 
 // Matching ESP32-S3 BLE GATT Specifications
@@ -55,6 +55,9 @@ function updateVaultStatus(itemCount: number, sourceName: string) {
 let pairingCharRef: BluetoothRemoteGATTCharacteristic | null = null;
 let activeHardwareKey: Uint8Array | null = null;
 let isDeviceUnpaired = false;
+// Module-scoped provisioning state (avoids exposing secrets on window)
+let pendingProvisioningKey: string | null = null;
+let selectedNodeKey: string | null = null;
 
 function getActiveHardwareKey(): Uint8Array | null {
   return activeHardwareKey;
@@ -124,33 +127,50 @@ async function connectBLEDevice(targetName: string | null = null) {
       
       const newKey = crypto.getRandomValues(new Uint8Array(32));
       const base64Key = btoa(String.fromCharCode.apply(null, Array.from(newKey)));
-      (window as any)._pendingProvisioningKey = base64Key;
+      pendingProvisioningKey = base64Key;
       
+      // Generate a stable device identifier UUID (stored in BW + NVS)
+      const deviceId = crypto.randomUUID ? crypto.randomUUID() : (
+        [1e7].concat([-1e3,-4e3,-8e3,-1e11] as any[]).join('-').replace(/[018]/g, (c: any) =>
+          (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)
+        )
+      );
       const bwJson = {
         folders: [],
         items: [{
           type: 1,
-          name: bluetoothDevice.name || 'bitwarden-bridge',
+          name: bluetoothDevice.name || 'vaultnode-bridge',
           login: { password: base64Key },
           fields: [
-            { name: "vaultnode_target", value: "esp32-s3",      type: 0 },
-            { name: "hw_aes_key",       value: base64Key,        type: 1 }, // type 1 = hidden
-            { name: "device_name",      value: bluetoothDevice.name || "bitwarden-bridge", type: 0 },
-            { name: "wifi_ssid",        value: "",               type: 0 },
-            { name: "wifi_password",    value: "",               type: 1 }, // type 1 = hidden
-            { name: "pin_enabled",      value: "true",           type: 0 },
-            { name: "pin_v",            value: "-...",           type: 1 },
-            { name: "pin_1",            value: "-..-",           type: 1 },
-            { name: "pin_2",            value: "--..",           type: 1 }
+            { name: "vaultnode_target", value: "esp32-s3",                          type: 0 },
+            { name: "hw_aes_key",       value: base64Key,                            type: 1 }, // hidden
+            { name: "hw_device_id",    value: deviceId,                             type: 0 },
+            { name: "device_name",      value: bluetoothDevice.name || "vaultnode", type: 0 },
+            { name: "wifi_ssid",        value: "",                                  type: 0 },
+            { name: "wifi_password",    value: "",                                  type: 1 }, // hidden
+            { name: "pin_enabled",      value: "true",                              type: 0 },
+            { name: "pin_v",            value: "-...",                              type: 1 },
+            { name: "pin_1",            value: "-..-",                              type: 1 },
+            { name: "pin_2",            value: "--..",                              type: 1 }
           ]
         }]
       };
       
       if (jsonOutput) jsonOutput.value = JSON.stringify(bwJson, null, 2);
+      // Stash the device_id so verifyProvBtn can include it in the 68-byte pairing payload
+      localStorage.setItem('hw_device_id_pending', deviceId);
       if (dialog) dialog.showModal();
     } else {
       log('Device is PAIRED. Attempting to unlock session...');
-      const keyVal = (window as any)._selectedNodeKey;
+
+      // Try to auto-match this device against vault entries using its unique deviceId
+      let statusDeviceId: string | null = null;
+      try {
+        const statusObj = JSON.parse(new TextDecoder('utf-8').decode((await statusCharRef.readValue()).buffer));
+        statusDeviceId = statusObj.deviceId || null;
+      } catch (e) { /* ignore — already parsed above */ }
+
+      const keyVal = selectedNodeKey;
       if (!keyVal) {
         log('Error: Paired device detected, but no key was loaded from the vault item!', true);
       } else {
@@ -159,9 +179,7 @@ async function connectBLEDevice(targetName: string | null = null) {
           const keyBytes = new Uint8Array(32);
           for (let i = 0; i < 32; i++) keyBytes[i] = binaryString.charCodeAt(i);
           saveHardwareKey(keyBytes);
-          if (bluetoothDevice?.id) {
-            localStorage.setItem('hw_device_id', bluetoothDevice.id);
-          }
+          if (statusDeviceId) localStorage.setItem('hw_device_id', statusDeviceId);
           log('Key authenticated for this session.');
         } catch (e: any) {
           log(`Invalid key from vault: ${e.message}`, true);
@@ -440,12 +458,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Initial Vault Loading
   currentVaultData = await loadVaultItems();
-  const sourceLabel = currentVaultData === DEMO_VAULT_DATA ? 'Demo Vault' : 'Live Bitwarden Vault';
-  updateVaultStatus(currentVaultData.items.length, sourceLabel);
-  renderVaultTree(currentVaultData);
+  const hasItems = currentVaultData.items.length > 0;
+  updateVaultStatus(currentVaultData.items.length, hasItems ? 'Bitwarden Vault' : 'No Vault — Authenticate to sync');
+  if (hasItems) renderVaultTree(currentVaultData);
   
   const hasSessionKey = !!sessionStorage.getItem('bw_session_key');
-  if (currentVaultData.items.length > 0 && currentVaultData !== DEMO_VAULT_DATA) {
+  if (hasItems) {
     if (hasSessionKey) {
       document.getElementById('auth-view')?.classList.add('hidden');
       document.getElementById('explorer-view')?.classList.remove('hidden');
@@ -612,13 +630,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
-  // Reset to Demo Vault Event
-  resetVaultBtn?.addEventListener('click', async () => {
-    await saveVaultItems(DEMO_VAULT_DATA);
-    updateVaultStatus(DEMO_VAULT_DATA.items.length, 'Demo Vault');
-    renderVaultTree(DEMO_VAULT_DATA);
-    log('Reset vault credentials to preloaded demo items.');
-  });
 
   // Sequence controls
   document.querySelectorAll('.sequence-controls button').forEach(btn => {
@@ -725,7 +736,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   verifyProvBtn?.addEventListener('click', async () => {
     const dialog = document.getElementById('provisioning-dialog') as HTMLDialogElement;
-    const base64Key = (window as any)._pendingProvisioningKey;
+    const base64Key = pendingProvisioningKey;
     if (!base64Key) return;
     
     let keyBytes: Uint8Array;
@@ -742,24 +753,28 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     if (isDeviceUnpaired && pairingCharRef) {
-      log('Writing new key to ESP32 to pair...');
-      await pairingCharRef.writeValueWithResponse(keyBytes.buffer as ArrayBuffer);
-      log('Pairing Complete! Device is now paired.');
+      log('Writing key + device ID to ESP32 to pair...');
+      // Build 68-byte payload: [32-byte AES key][36-byte ASCII device_id UUID]
+      const storedDeviceId = localStorage.getItem('hw_device_id_pending') || '';
+      const deviceIdBytes = new TextEncoder().encode(storedDeviceId.padEnd(36, '\0').substring(0, 36));
+      const pairPayload = new Uint8Array(68);
+      pairPayload.set(keyBytes, 0);
+      pairPayload.set(deviceIdBytes, 32);
+      await pairingCharRef.writeValueWithResponse(pairPayload.buffer as ArrayBuffer);
+      log('Pairing Complete! Device is now paired with device ID.');
       isDeviceUnpaired = false;
     }
 
     log('Key authenticated for this session.');
     saveHardwareKey(keyBytes);
-    if (bluetoothDevice?.id) {
-      localStorage.setItem('hw_device_id', bluetoothDevice.id);
-    }
+    pendingProvisioningKey = null;
     
     dialog?.close();
   });
 
   let selectedPickerNodeItem: BitwardenVaultItem | null = null;
   
-  function showNodePicker() {
+  async function showNodePicker() {
     const dialog = document.getElementById('node-picker-dialog') as HTMLDialogElement;
     const nodeList = document.getElementById('node-list');
     const connectBtn = document.getElementById('connect-ble-node-btn') as HTMLButtonElement;
@@ -772,15 +787,32 @@ document.addEventListener('DOMContentLoaded', async () => {
     
     dialog.showModal();
     
+    const storedDeviceId = localStorage.getItem('hw_device_id');
+    
     const nodeItems = currentVaultData.items.filter(i => 
-      i.name.toLowerCase().includes('bridge') || 
-      i.name.toLowerCase().includes('vaultnode') || 
       i.customFields?.some(cf => cf.name.toLowerCase() === 'vaultnode_target')
     );
     
     if (nodeItems.length === 0) {
       nodeList.innerHTML = '<div style="padding: 15px; text-align: center; color: var(--text-hint);">No VaultNode items found. Make sure you are authenticated.</div>';
       return;
+    }
+
+    // If exactly one node matches the stored device_id, auto-select it
+    if (storedDeviceId) {
+      const autoMatch = nodeItems.find(i =>
+        i.customFields?.some(cf => cf.name === 'hw_device_id' && cf.value === storedDeviceId)
+      );
+      if (autoMatch && nodeItems.length === 1) {
+        // Only one device in vault and it matches — skip picker entirely
+        selectedPickerNodeItem = autoMatch;
+        let keyVal = autoMatch.customFields?.find(cf => cf.name === 'hw_aes_key')?.value;
+        if (!keyVal) keyVal = await decryptPassword(autoMatch);
+        if (keyVal) selectedNodeKey = keyVal;
+        (document.getElementById('node-picker-dialog') as HTMLDialogElement)?.close();
+        connectBLEDevice(autoMatch.customFields?.find(cf => cf.name === 'device_name')?.value || autoMatch.name);
+        return;
+      }
     }
 
     nodeItems.forEach(item => {
@@ -802,7 +834,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
         
         if (keyVal) {
-           (window as any)._selectedNodeKey = keyVal;
+           selectedNodeKey = keyVal;
            log(`Loaded pairing key from vault item.`);
         }
       });
@@ -827,7 +859,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   
   document.getElementById('connect-ble-node-btn')?.addEventListener('click', () => {
     (document.getElementById('node-picker-dialog') as HTMLDialogElement)?.close();
-    connectBLEDevice(selectedPickerNodeItem?.name || null);
+    const deviceName = selectedPickerNodeItem?.customFields?.find(cf => cf.name === 'device_name')?.value
+      || selectedPickerNodeItem?.name
+      || null;
+    connectBLEDevice(deviceName);
   });
   
   connectBtn?.addEventListener('click', () => {

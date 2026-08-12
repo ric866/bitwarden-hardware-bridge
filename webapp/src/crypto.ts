@@ -19,15 +19,6 @@ function uint8ArrayToString(arr: Uint8Array): string {
   return str;
 }
 
-export function getHardwareKeyFromHex(hex: string | undefined | null): Uint8Array | null {
-  if (!hex || hex.length !== 64) return null;
-  const arr = new Uint8Array(32);
-  for (let i = 0; i < 32; i++) {
-    arr[i] = parseInt(hex.substring(i * 2, i * 2 + 2), 16);
-  }
-  return arr;
-}
-
 /**
  * Encrypt credential text with AES-256-GCM.
  * Packs output into binary buffer: [12-byte IV][Ciphertext + 16-byte Auth Tag]
@@ -35,12 +26,10 @@ export function getHardwareKeyFromHex(hex: string | undefined | null): Uint8Arra
 export async function encryptPayload(plaintext: string, keyBytes: Uint8Array): Promise<Uint8Array> {
   const keyStr = uint8ArrayToString(keyBytes);
   const ivBytes = new Uint8Array(12);
-  if (window.crypto && window.crypto.getRandomValues) {
-    window.crypto.getRandomValues(ivBytes);
-  } else {
-    // Fallback if completely unavailable
-    for (let i = 0; i < 12; i++) ivBytes[i] = Math.floor(Math.random() * 256);
+  if (!window.crypto?.getRandomValues) {
+    throw new Error('Secure random number generation is not available. HTTPS is required.');
   }
+  window.crypto.getRandomValues(ivBytes);
   
   const ivStr = uint8ArrayToString(ivBytes);
   

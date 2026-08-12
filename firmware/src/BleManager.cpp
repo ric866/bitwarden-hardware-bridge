@@ -1,3 +1,4 @@
+
 #include "BleManager.h"
 #include "Globals.h"
 #include "CryptoManager.h"
@@ -12,9 +13,15 @@
 
 bool applyConfig(const String& body) {
     bool rebootNeeded = false;
-    bool pin_enabled = body.indexOf("\"pin_enabled\":true") != -1;
+
+    // Explicit bi-directional check so "pin_enabled":false actually disables the PIN
+    bool pinTrue  = (body.indexOf("\"pin_enabled\":true")  != -1) ||
+                    (body.indexOf("\"pin_enabled\": true")  != -1);
+    bool pinFalse = (body.indexOf("\"pin_enabled\":false") != -1) ||
+                    (body.indexOf("\"pin_enabled\": false") != -1);
+    bool pin_enabled = pinTrue && !pinFalse;
     preferences.putBool("pin_enabled", pin_enabled);
-    
+
     int dn_start = body.indexOf("\"device_name\":\"");
     if (dn_start != -1) {
       dn_start += 15;
@@ -75,9 +82,11 @@ NimBLECharacteristic* pStatusChar = nullptr;
 
 void updateStatusChar() {
     if (!pStatusChar) return;
+    String deviceId = preferences.getString("device_id", "");
     String json = "{";
-    json += "\"paired\":" + String(currentState != STATE_UNPAIRED ? "true" : "false") + ",";
-    json += "\"deviceId\":\"" + WiFi.macAddress() + "\"";
+    json += "\"paired\":"    + String(currentState != STATE_UNPAIRED ? "true" : "false") + ",";
+    json += "\"pinEnabled\":" + String(cachedPinEnabled ? "true" : "false") + ",";
+    json += "\"deviceId\":\"" + (deviceId.length() > 0 ? deviceId : WiFi.macAddress()) + "\"";
     json += "}";
     pStatusChar->setValue((const uint8_t*)json.c_str(), json.length());
 }
@@ -93,12 +102,21 @@ class BleConfigCallbacks: public NimBLECharacteristicCallbacks {
             Serial.println("[BLE] Config decrypted and applied via BLE");
             
             // Refresh cached PIN config so changes take effect immediately
-            extern bool cachedPinEnabled;
-            extern String cachedPinV, cachedPin1, cachedPin2;
             cachedPinEnabled = preferences.getBool("pin_enabled", true);
             cachedPinV  = preferences.getString("pin_v",  "-...");
             cachedPin1  = preferences.getString("pin_1",  "-..-");
             cachedPin2  = preferences.getString("pin_2",  "--..");
+
+            // If PIN was just disabled, flush any in-progress PIN entry so the
+            // state machine doesn't get stuck in STATE_ENTERING_PIN
+            if (!cachedPinEnabled && currentState == STATE_ENTERING_PIN) {
+                currentPin = "";
+                currentState = (volatileCipherLen > 0) ? STATE_PENDING_TX : STATE_IDLE;
+                Serial.println("[BLE] PIN disabled — flushed in-progress PIN entry");
+            }
+
+            // Update status so the PWA can verify pinEnabled was applied
+            updateStatusChar();
             
             // If Wi-Fi details changed, reboot asynchronously so GATT ACK can be sent
             if (requiresReboot) {
@@ -115,9 +133,20 @@ class BleConfigCallbacks: public NimBLECharacteristicCallbacks {
 class BlePairCallbacks: public NimBLECharacteristicCallbacks {
     void onWrite(NimBLECharacteristic* pChar) {
         std::string value = pChar->getValue();
-        if (value.length() == 32) {
+
+        // Accept 32-byte (key only, legacy) or 68-byte (key + 36-char device_id UUID)
+        if (value.length() == 32 || value.length() == 68) {
             memcpy(aesKey, value.data(), 32);
             preferences.putBytes("aes_key", aesKey, 32);
+
+            if (value.length() == 68) {
+                // Next 36 bytes are the ASCII device_id UUID
+                String deviceId = String(value.data() + 32, 36);
+                preferences.putString("device_id", deviceId);
+                Serial.print("[BLE] Device ID stored: ");
+                Serial.println(deviceId);
+            }
+
             currentState = STATE_IDLE;
             updateStatusChar();
             Serial.println("[BLE] Paired and AES Key Saved.");

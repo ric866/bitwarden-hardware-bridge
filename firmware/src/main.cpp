@@ -197,6 +197,10 @@ void loop()
     {
       isBtnPressed = true;
       btnPressStart = millis();
+      // Brief dim-white flash on press to acknowledge physical input
+      setLED(15, 15, 15);
+      delay(25);
+      setIdleLED();
     }
     else if (!wipeTriggered)
     {

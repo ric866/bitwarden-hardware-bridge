@@ -23,8 +23,7 @@
         "platformio.platformio-ide",
         "esbenp.prettier-vscode",
         "ms-vscode.cpptools",
-        "dbaeumer.vscode-eslint",
-        "ms-playwright.playwright"
+        "dbaeumer.vscode-eslint"
       ]
     }
   },

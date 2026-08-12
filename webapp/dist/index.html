@@ -27,13 +27,20 @@
         </div>
       </div>
       <div class="header-actions" style="display: flex; gap: 8px; align-items: center; position: relative;">
+        <button id="header-refresh-btn" class="btn btn-secondary badge hidden" style="padding: 6px 10px;" title="Refresh Vault">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <polyline points="1 20 1 14 7 14"></polyline>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+          </svg>
+        </button>
         <button id="log-toggle-btn" class="btn btn-secondary badge" style="padding: 6px 10px;" title="Activity Log">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="4 17 10 11 4 5"></polyline>
             <line x1="12" y1="19" x2="20" y2="19"></line>
           </svg>
         </button>
-        <button id="header-connect-btn" class="btn btn-secondary badge disconnected">
+        <button id="header-connect-btn" class="btn btn-secondary badge disconnected hidden">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right: 4px;">
             <path d="M6.5 6.5l11 11M17.5 6.5l-11 11"></path>
             <path d="M12 2v20M12 2l5 5-5 5M12 22l5-5-5-5"></path>
@@ -48,9 +55,6 @@
       </div>
     </header>
 
-    <div class="tabs">
-      <button class="tab-btn active" data-target="tab-vault">Vault</button>
-    </div>
 
     <main class="content">
       
@@ -88,6 +92,15 @@
               <label for="bw-totp">Authenticator / 2FA Code</label>
               <input type="text" id="bw-totp" placeholder="6-digit code (if required)" autocomplete="one-time-code" maxlength="6">
             </div>
+            <div class="input-group">
+              <label for="bw-lock-timeout">Vault Timeout (Lock After)</label>
+              <select id="bw-lock-timeout" style="width: 100%; padding: 12px; background: rgba(0,0,0,0.2); border: 1px solid var(--card-border); border-radius: 6px; color: var(--text-color);">
+                <option value="5">5 Minutes</option>
+                <option value="15" selected>15 Minutes</option>
+                <option value="60">1 Hour</option>
+                <option value="0">Never</option>
+              </select>
+            </div>
             <button type="submit" id="sync-api-btn" class="btn btn-primary btn-block">Authenticate & Fetch</button>
           </form>
         </div>
@@ -96,7 +109,10 @@
         <div id="explorer-view" class="card hidden">
           <div class="card-header flex-between">
             <h2>Your Vault</h2>
-            <button id="logout-btn" class="btn-text">Log Out</button>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <button id="lock-btn" class="btn-text" title="Lock vault and wipe session key">🔒 Lock</button>
+              <button id="logout-btn" class="btn-text" title="Log out and clear all local data">Log Out</button>
+            </div>
           </div>
           
           <div class="vault-tree-container">
@@ -140,11 +156,13 @@
             </button>
             
             <div class="offline-slots" style="display: flex; gap: 8px; margin-top: 10px;">
-              <button id="save-slot-1-btn" class="btn btn-secondary" style="flex: 1;" disabled>
-                Save to Slot 1 (Offline)
+              <button id="save-slot-1-btn" class="btn btn-glow btn-block" style="flex: 1;" disabled>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+                <span>Save to Slot 1 (Offline)</span>
               </button>
-              <button id="save-slot-2-btn" class="btn btn-secondary" style="flex: 1;" disabled>
-                Save to Slot 2 (Offline)
+              <button id="save-slot-2-btn" class="btn btn-glow btn-block" style="flex: 1;" disabled>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+                <span>Save to Slot 2 (Offline)</span>
               </button>
             </div>
           </div>
@@ -192,10 +210,10 @@
   <script src="app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('sw.js').catch(err => {
-          console.log('SW registration failed: ', err);
-        });
+      navigator.serviceWorker.getRegistrations().then(registrations => {
+        for (let reg of registrations) {
+          reg.unregister();
+        }
       });
     }
   </script>

@@ -105,11 +105,11 @@ pio run -t upload
 ```
 
 ### BLE GATT Services
-- **Service UUID:** `1812` (HID/Custom Service)
-- `STATUS_UUID`: Read pairing state and hardware ID.
-- `PAIR_UUID`: Write a 32-byte binary key to pair.
-- `TYPE_UUID`: Write an encrypted payload (first byte is slot ID, 0=Volatile, 1/2=Offline).
-- `CONFIG_UUID`: Write an AES-GCM encrypted JSON payload containing PIN and WiFi configuration.
+- **Service UUID:** `5c1b9a0d-b5be-4a40-8c0a-000000000000`
+- `STATUS_UUID` (`...0001`): Read pairing state, `pinEnabled` flag, and `deviceId` UUID.
+- `PAIR_UUID` (`...0002`): Write a 68-byte binary payload: `[32-byte AES key][36-byte ASCII device_id UUID]` to pair. Legacy 32-byte (key only) also accepted.
+- `TYPE_UUID` (`...0003`): Write an encrypted payload (first byte is slot ID, 0=Volatile, 1/2=Offline).
+- `CONFIG_UUID` (`...0004`): Write an AES-GCM encrypted JSON payload containing PIN and WiFi configuration.
 
 ---
 

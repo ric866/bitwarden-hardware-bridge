@@ -6,41 +6,8 @@ export interface VaultData {
   items: BitwardenVaultItem[];
 }
 
-export const DEMO_VAULT_DATA: VaultData = {
-  folders: [
-    { id: 'f1', name: 'Work' },
-    { id: 'f2', name: 'Personal' }
-  ],
-  items: [
-    {
-      id: 'bw-item-1',
-      folderId: 'f1',
-      name: 'GitHub - Main Developer Account',
-      uri: 'https://github.com',
-      username: 'ric_dev',
-      encryptedPassword: 'SuperSecretB!twardenP@ss2026',
-      totp: '584920'
-    },
-    {
-      id: 'bw-item-2',
-      folderId: 'f1',
-      name: 'AWS Management Console',
-      uri: 'https://aws.amazon.com',
-      username: 'admin@company.internal',
-      encryptedPassword: 'K9$mX!92#vLq01P@word',
-      totp: '931048'
-    },
-    {
-      id: 'bw-item-3',
-      folderId: 'f2',
-      name: 'Corporate VPN / RDP Gateway',
-      uri: 'https://vpn.company.com',
-      username: 'ricardo.user',
-      encryptedPassword: 'SecureVPN#Passcode2026',
-      totp: '112940'
-    }
-  ]
-};
+export const EMPTY_VAULT_DATA: VaultData = { folders: [], items: [] };
+
 
 export function parseBitwardenJson(jsonText: string): VaultData {
   try {
@@ -267,7 +234,7 @@ export async function loadVaultItems(): Promise<VaultData> {
       } catch (e) {}
     }
   }
-  return DEMO_VAULT_DATA;
+  return EMPTY_VAULT_DATA;
 }
 
 /**
