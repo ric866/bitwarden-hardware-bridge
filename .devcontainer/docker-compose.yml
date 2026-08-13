@@ -1,0 +1,41 @@
+version: '3.8'
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    volumes:
+      - ..:/workspace:cached
+      - ../.antigravity:/home/vscode/.gemini
+      - /dev:/dev:rw
+    privileged: true
+    environment:
+      - BITWARDEN_SERVER_URL=https://localhost:8080
+      - NODE_TLS_REJECT_UNAUTHORIZED=0
+      - ESPPORT=/dev/ttyACM0
+    command: /bin/bash /workspace/.devcontainer/start-dev-environment.sh
+    depends_on:
+      - bitwarden
+    network_mode: service:bitwarden
+
+  bitwarden:
+    image: vaultwarden/server:latest
+    container_name: bitwarden-test-server
+    restart: always
+    environment:
+      - WEBSOCKET_ENABLED=true
+      - SIGNUPS_ALLOWED=true
+      - DOMAIN=https://localhost:8080
+      - INSECURE_COOKIE_SECURE=false
+      - ROCKET_PORT=8080
+      - ROCKET_TLS={certs="/ssl/certs.pem",key="/ssl/key.pem"}
+    ports:
+      - "8080:8080"
+      - "3000:3000"
+    volumes:
+      - bitwarden-vault-data:/data
+      - ./ssl:/ssl:ro
+
+volumes:
+  bitwarden-vault-data:

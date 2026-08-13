@@ -1,0 +1,113 @@
+# VaultNode Hardware Bridge - User Guide
+
+Welcome to VaultNode! This hardware bridge acts as a physical companion to your Bitwarden password vault. It allows you to securely inject your passwords directly into your computer using a physical keystroke, without relying on clipboard managers or browser extensions.
+
+## Features at a Glance
+- **Direct Keystroke Injection:** Acts as a generic USB HID keyboard to type your credential strings (passwords, usernames, TOTPs).
+- **Client-Side Encryption:** Credentials are encrypted in your browser and decrypted securely on the hardware right when you need them. The hardware bridge NEVER syncs your vault; your browser handles all vault communication and only sends the requested credentials to the bridge on demand.
+- **Offline Slots:** Store up to 2 heavily encrypted credential strings in the hardware's non-volatile memory for on-the-go offline use.
+- **Bluetooth Low Energy (BLE):** All communication is completely decoupled from your WiFi network.
+- **Physical Security:** Requires a physical Morse-code style PIN to unlock and type.
+- **Secure Configuration:** Bridge settings (WiFi, PINs, Device Name) are managed entirely via your Bitwarden Vault, meaning the device itself cannot expose your WiFi credentials.
+- **Power Saving Mode:** WiFi is fully disabled if no network is configured, turning the ESP32 into a low-power pure BLE HID device.
+
+---
+
+## 1. Initial Setup & Pairing
+
+When you first plug in the hardware bridge, it needs to be paired to your Bitwarden vault.
+
+1. **Power the Bridge:** Plug the bridge into your PC. The LED will pulse **Cyan**, indicating it is unpaired and ready.
+2. **Access the Web App:** 
+   - Load the VaultNode Progressive Web App (PWA) on your host PC or phone.
+3. **Connect via BLE:** In the Web App, click the "Connect to Bridge" button (or the connect button in the header) to securely connect to the bridge over Web Bluetooth.
+4. **Provisioning JSON:** The Web App will provide a Provisioning JSON block containing a randomly generated 256-bit AES Hardware Security Key. It is stored in the item's password field **and** in a hidden custom field (`hw_aes_key`) for reliable retrieval.
+5. **Import to Bitwarden:** Copy this JSON block and import it into your Bitwarden Vault (Tools -> Import Data -> Format: Bitwarden (json)).
+6. **Verify & Pair:** Back in the Web App, click the "Verify & Pair" button. The app will fetch your vault, verify the key was imported successfully, and send it to the device to permanently pair it! The LED will **double-flash Green** and then settle on a dim **White** to indicate it is idle.
+
+## 2. Managing Device Configuration
+
+Your bridge is managed entirely through the newly imported Bitwarden vault item (default name: `bitwarden-bridge`).
+
+1. Edit the item in Bitwarden and modify the **Custom Fields** to configure the bridge:
+   - `wifi_ssid`: Your home WiFi network name (optional, if you want the PWA accessible directly from the device's IP). Leave blank to disable WiFi and save power!
+   - `wifi_password`: Your home WiFi network password.
+   - `pin_enabled`: `true` or `false` (enables/disables the physical security PINs).
+   - `pin_v`: The Morse-code PIN for Volatile RAM (e.g. `-...`)
+   - `pin_1`: The Morse-code PIN for Offline Slot 1 (e.g. `-..-`)
+   - `pin_2`: The Morse-code PIN for Offline Slot 2 (e.g. `--..`)
+   - `device_name`: The Bluetooth and mDNS name for the bridge.
+2. **Sync Configuration:** The next time you connect your bridge via BLE in the Web App, it will securely encrypt these custom fields and send them to the device. If you updated the WiFi credentials, the bridge will automatically apply them on next boot!
+
+## 2.5 Web App Vault Lock
+
+The Web App stores your Bitwarden decryption key in the browser's **sessionStorage** (cleared automatically when the tab is closed). You can configure an inactivity timeout in the login form:
+- **5 / 15 / 60 Minutes / Never** — after the chosen period of inactivity, the key is wiped and the vault locks.
+- The BLE Connect and Refresh buttons are hidden while the vault is locked.
+- To unlock, click the Refresh (↻) button in the header (if visible) or simply reload the page and re-authenticate.
+
+## 3. Using the Vault
+
+1. Navigate to the **Vault** tab in the Web App.
+2. The Web App will automatically sync with your Bitwarden Vault if you logged in during pairing.
+3. Your vault folders will appear. Browse or search for the credential you want to use.
+4. Click on a credential to expand it. You will see several options:
+   - **Type Now:** Securely encrypts the selected credential string and sends it via BLE to the device's temporary memory (Volatile RAM) for immediate typing.
+   - **Save to Slot 1 / 2:** Securely encrypts the selected credential string and saves it to the device's permanent storage over BLE. You can access this credential later, even when you don't have the Web App open!
+
+## 4. Hardware Operation
+
+You interact with the bridge using the large **Mechanical Key** (or the BOOT button, which functions identically).
+
+### The "READY TO FIRE" State
+Unlike previous versions, successfully entering a PIN (or selecting a slot) will not instantly type the password. Instead, it places the device into a **READY TO FIRE** state.
+In this state, the LED changes to a solid color representing the chosen slot:
+- **Solid Green:** Volatile RAM Payload (Slot 0)
+- **Solid Deep Blue:** Offline Slot 1
+- **Solid Purple:** Offline Slot 2
+
+Once in this state:
+- **Single Click:** Types out the credential string. The LED will turn **Teal** while keystrokes are being sent. (If it was the Volatile Payload, it wipes it from memory immediately.)
+- **Hold (Long Press):** Cancels the operation, clears the payload from Volatile memory if applicable, and returns to Idle.
+
+### Standard Typing (PIN Disabled)
+If you set `pin_enabled` to `false`, you can select slots using multi-clicks:
+1. **1 Click:** Selects Volatile Payload -> Enters *READY TO FIRE* (Green)
+2. **2 Clicks:** Selects Offline Slot 1 -> Enters *READY TO FIRE* (Deep Blue)
+3. **3 Clicks:** Selects Offline Slot 2 -> Enters *READY TO FIRE* (Purple)
+
+After a brief pause, the LED will light up. You can then **Click to type** or **Hold to cancel**.
+
+### Secure Unlocking (PIN Enabled)
+If you have PIN security enabled, the device is locked by default.
+- A `.` represents a short tap.
+- A `-` represents a long hold (approx. half a second).
+
+1. **Initiate Unlock:** Tap or hold the key for the first character of your PIN. The LED will briefly flash **Magenta** to acknowledge the press.
+2. **Enter Sequence:** Tap or hold the key to finish your configured sequence (e.g. `.` `.` `.`).
+3. **Match Found:** If the PIN matches your Volatile Payload, Slot 1, or Slot 2, the LED will turn to the corresponding solid colour (Green, Deep Blue, or Purple), entering the **READY TO FIRE** state.
+4. **Fire or Cancel:** Click to type it out, or Hold to cancel.
+5. **Failure:** If you get the PIN wrong, or wait longer than 1.5 seconds between taps, the device will **double-flash Red** and lock up again.
+
+### Factory Reset
+If you lose your Bitwarden vault item or want to unpair the bridge:
+1. Press and **HOLD** either button on the device.
+2. After 5 seconds, the LED will flash **Orange**. Keep holding!
+3. After 10 seconds, the LED will turn bright **White** and erase all internal preferences. The device will reboot into the unpaired state (Pulsing **Cyan** LED).
+
+---
+
+## LED Status Reference
+*   **Brief Orange (at boot):** Device is starting up. Normal — clears within 1 second.
+*   **Pulsing Cyan:** Device is unpaired. Needs a Provisioning JSON import from the Web App.
+*   **Dim White:** Idle. Connected via BLE or waiting for payloads.
+*   **Solid Amber:** Payload loaded and waiting. Enter your Morse-code PIN to arm it.
+*   **Magenta flash (on press):** Morse-code character acknowledged during PIN entry.
+*   **Solid Green:** READY TO FIRE (Volatile Payload / Slot 0).
+*   **Solid Deep Blue:** READY TO FIRE (Offline Slot 1).
+*   **Solid Purple:** READY TO FIRE (Offline Slot 2).
+*   **Teal:** Actively typing — USB HID keystrokes being sent to host PC.
+*   **Green double-flash:** BLE pairing confirmed successfully.
+*   **Red double-flash:** Error — incorrect PIN, decryption failure, or connection issue.
+*   **Orange flash:** Factory Reset warning — keep holding! (5 second mark)
+*   **Bright White:** Factory wipe complete — device will reboot into unpaired state.

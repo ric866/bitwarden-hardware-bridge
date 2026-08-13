@@ -1,0 +1,354 @@
+#include "Globals.h"
+#include "BleManager.h"
+#include "CryptoManager.h"
+#include "KeyboardManager.h"
+#include <WiFi.h>
+#include <WebServer.h>
+#include <LittleFS.h>
+#include <ESPmDNS.h>
+
+DeviceState currentState = STATE_UNPAIRED;
+Preferences preferences;
+uint8_t aesKey[32];
+uint8_t volatileCipher[512];
+size_t volatileCipherLen = 0;
+bool pendingReboot = false;
+unsigned long pendingRebootTime = 0;
+int selectedSlot = -1;
+
+// Cached PIN config — read once from NVS, refreshed after BLE config write
+bool cachedPinEnabled = true;
+String cachedPinV = "-...";
+String cachedPin1 = "-..-";
+String cachedPin2 = "--..";
+
+WebServer server(80);
+
+void setLED(uint8_t r, uint8_t g, uint8_t b)
+{
+  neopixelWrite(LED_PIN, r, g, b);
+}
+
+// ── LED Colour Palette ──────────────────────────────────────────────────────
+// STATE_UNPAIRED      : Pulsing Cyan        (0, 50, 50)  – needs provisioning
+// STATE_IDLE          : Dim White           (5,  5,  5)  – idle/ready
+// STATE_PENDING_TX    : Amber               (60, 25,  0)  – payload loaded, waiting for PIN
+// STATE_ENTERING_PIN  : Magenta flash       (60,  0, 60)  – morse input acknowledgement
+// STATE_READY_TO_FIRE : Green  (slot 0)     (0, 60,  0)  – volatile payload armed
+//                       Blue   (slot 1)     (0, 20, 60)  – offline slot 1 armed  (distinct from cyan)
+//                       Purple (slot 2)     (40, 0, 60)  – offline slot 2 armed
+// Typing success      : Teal               (0, 50, 30)  – actively typing via USB HID
+// Paired OK           : Green flash        (0, 60,  0)  – BLE pair confirmed
+// Decrypt fail        : Red flash          (60,  0,  0)  – wrong PIN / crypto error
+// Factory reset warn  : Orange flash       (80, 30,  0)  – 5s hold warning
+// Factory wipe        : Bright White       (255,255,255) – 10s full wipe
+// ─────────────────────────────────────────────────────────────────────────────
+
+void setIdleLED()
+{
+  if (currentState == STATE_UNPAIRED)
+  {
+    setLED(0, 50, 50); // Cyan pulse – unpaired
+  }
+  else if (currentState == STATE_IDLE)
+  {
+    setLED(5, 5, 5); // Dim white – idle
+  }
+  else if (currentState == STATE_PENDING_TX)
+  {
+    setLED(60, 25, 0); // Amber – payload waiting
+  }
+  else if (currentState == STATE_READY_TO_FIRE)
+  {
+    if (selectedSlot == 0)
+      setLED(0, 60, 0); // Green  – volatile READY
+    else if (selectedSlot == 1)
+      setLED(0, 20, 60); // Blue   – slot 1 READY
+    else if (selectedSlot == 2)
+      setLED(40, 0, 60); // Purple – slot 2 READY
+  }
+}
+
+void setup()
+{
+  Serial.begin(115200);
+  delay(1000);
+  neopixelWrite(LED_PIN, 0, 0, 0);
+  setLED(60, 20, 0); // Startup: brief orange flash
+
+  pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
+  pinMode(MECH_BUTTON_PIN, INPUT_PULLUP);
+
+  initKeyboard();
+
+  if (!LittleFS.begin(true))
+    Serial.println("LittleFS Error");
+
+  preferences.begin("bitwarden", false);
+  if (preferences.getBytesLength("aes_key") == 32)
+  {
+    preferences.getBytes("aes_key", aesKey, 32);
+    currentState = STATE_IDLE;
+  }
+  else
+  {
+    currentState = STATE_UNPAIRED;
+  }
+
+  String deviceName = preferences.getString("device_name", "bitwarden-bridge");
+  String savedSsid = preferences.getString("wifi_ssid", "");
+  String savedPass = preferences.getString("wifi_pass", "");
+
+  if (savedSsid.length() > 0)
+  {
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(savedSsid.c_str(), savedPass.c_str());
+    unsigned long startAttemptTime = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - startAttemptTime < 8000)
+    {
+      delay(500);
+    }
+  }
+
+  if (savedSsid.length() > 0 && WiFi.status() == WL_CONNECTED)
+  {
+    MDNS.begin(deviceName.c_str());
+    server.serveStatic("/", LittleFS, "/");
+    server.onNotFound([]()
+                      {
+      if (!server.uri().startsWith("/api/")) {
+        File file = LittleFS.open("/index.html", "r");
+        server.streamFile(file, "text/html");
+        file.close();
+      } else {
+        server.send(404, "text/plain", "Not Found");
+      } });
+    server.begin();
+  }
+  else
+  {
+    WiFi.mode(WIFI_OFF);
+  }
+
+  setupBLE(deviceName);
+
+  // Cache PIN settings so loop() never hits NVS on every iteration
+  cachedPinEnabled = preferences.getBool("pin_enabled", true);
+  cachedPinV = preferences.getString("pin_v", "-...");
+  cachedPin1 = preferences.getString("pin_1", "-..-");
+  cachedPin2 = preferences.getString("pin_2", "--..");
+
+  setIdleLED();
+}
+
+bool isBtnPressed = false;
+unsigned long btnPressStart = 0;
+String currentPin = "";
+unsigned long lastPinInputTime = 0;
+int clickCount = 0;
+unsigned long lastClickTime = 0;
+bool wipeTriggered = false;
+
+void executeSlot(int slot)
+{
+  if (slot == 0 && volatileCipherLen > 0)
+  {
+    decryptAndType(volatileCipher, volatileCipherLen);
+    volatileCipherLen = 0;
+  }
+  else if (slot == 1)
+  {
+    size_t len = preferences.getBytesLength("slot1");
+    if (len > 0)
+    {
+      uint8_t *buf = (uint8_t *)malloc(len);
+      preferences.getBytes("slot1", buf, len);
+      decryptAndType(buf, len);
+      free(buf);
+    }
+  }
+  else if (slot == 2)
+  {
+    size_t len = preferences.getBytesLength("slot2");
+    if (len > 0)
+    {
+      uint8_t *buf = (uint8_t *)malloc(len);
+      preferences.getBytes("slot2", buf, len);
+      decryptAndType(buf, len);
+      free(buf);
+    }
+  }
+}
+
+void loop()
+{
+  if (WiFi.status() == WL_CONNECTED)
+    server.handleClient();
+  if (pendingReboot && millis() - pendingRebootTime > 2000)
+    ESP.restart();
+
+  bool bootLow = (digitalRead(BOOT_BUTTON_PIN) == LOW);
+  bool mechLow = (digitalRead(MECH_BUTTON_PIN) == LOW);
+  bool btnState = bootLow || mechLow;
+
+  if (btnState)
+  {
+    if (!isBtnPressed)
+    {
+      isBtnPressed = true;
+      btnPressStart = millis();
+    }
+    else if (!wipeTriggered)
+    {
+      unsigned long held = millis() - btnPressStart;
+      if (held >= 10000 && bootLow)
+      {
+        // Wipe confirmed — solid bright white, clear NVS, restart
+        setLED(255, 0, 0);
+        preferences.clear();
+        delay(2000); // Hold white visibly before restarting
+        ESP.restart();
+      }
+      else if (held >= 5000 && bootLow)
+      {
+        // Warning window (5-10s): slow red flash to signal danger
+        setLED(80, 0, 0);
+        delay(300);
+        setLED(0, 0, 0);
+        delay(300);
+      }
+    }
+  }
+  else
+  {
+    if (isBtnPressed)
+    {
+      isBtnPressed = false;
+      unsigned long duration = millis() - btnPressStart;
+      setIdleLED(); // Restore LED after any factory-reset flash
+
+      if (duration > 50)
+      { // Ignore sub-50ms bounces
+        bool isLongPress = (duration >= 400);
+
+        if (currentState == STATE_READY_TO_FIRE)
+        {
+          if (isLongPress)
+          {
+            // Long press = cancel; wipe volatile payload if slot 0
+            if (selectedSlot == 0)
+              volatileCipherLen = 0;
+            currentState = (volatileCipherLen > 0) ? STATE_PENDING_TX : STATE_IDLE;
+            setIdleLED();
+          }
+          else
+          {
+            // Short press = fire
+            executeSlot(selectedSlot);
+            currentState = (volatileCipherLen > 0) ? STATE_PENDING_TX : STATE_IDLE;
+            setIdleLED();
+          }
+        }
+        else if (cachedPinEnabled)
+        {
+          if (currentState == STATE_ENTERING_PIN)
+          {
+            // Morse character acknowledged — flash Magenta on release, then brief off
+            setLED(60, 0, 60);
+            delay(60);
+            setLED(0, 0, 0);
+            delay(80);
+            currentPin += (isLongPress ? "-" : ".");
+            lastPinInputTime = millis();
+
+            if (currentPin == cachedPinV)
+            {
+              selectedSlot = 0;
+              currentState = STATE_READY_TO_FIRE;
+              currentPin = "";
+            }
+            else if (currentPin == cachedPin1)
+            {
+              selectedSlot = 1;
+              currentState = STATE_READY_TO_FIRE;
+              currentPin = "";
+            }
+            else if (currentPin == cachedPin2)
+            {
+              selectedSlot = 2;
+              currentState = STATE_READY_TO_FIRE;
+              currentPin = "";
+            }
+            setIdleLED();
+          }
+          else if (currentState == STATE_PENDING_TX || currentState == STATE_IDLE)
+          {
+            // First character of PIN — transition into PIN entry mode
+            currentState = STATE_ENTERING_PIN;
+            setLED(60, 0, 60);
+            delay(60);
+            setLED(0, 0, 0);
+            delay(80);
+            currentPin = (isLongPress ? "-" : ".");
+            lastPinInputTime = millis();
+            setIdleLED();
+          }
+        }
+        else
+        {
+          // PIN disabled — multi-click slot selection
+          if (!isLongPress && (currentState == STATE_IDLE || currentState == STATE_PENDING_TX))
+          {
+            clickCount++;
+            lastClickTime = millis();
+          }
+          else if (isLongPress && (currentState == STATE_IDLE || currentState == STATE_PENDING_TX))
+          {
+            // Long press shortcut: arm slot 0 directly without waiting for click timeout
+            selectedSlot = 0;
+            currentState = STATE_READY_TO_FIRE;
+            setIdleLED();
+          }
+        }
+      }
+      wipeTriggered = false;
+    }
+  }
+
+  // Multi-click timeout evaluation (PIN disabled)
+  if (!cachedPinEnabled && clickCount > 0 && millis() - lastClickTime > 600)
+  {
+    if (clickCount == 1)
+    {
+      selectedSlot = 0;
+      currentState = STATE_READY_TO_FIRE;
+    }
+    else if (clickCount == 2)
+    {
+      selectedSlot = 1;
+      currentState = STATE_READY_TO_FIRE;
+    }
+    else if (clickCount >= 3)
+    {
+      selectedSlot = 2;
+      currentState = STATE_READY_TO_FIRE;
+    }
+    clickCount = 0;
+    setIdleLED();
+  }
+
+  // PIN entry timeout
+  if (currentState == STATE_ENTERING_PIN && millis() - lastPinInputTime > 1500)
+  {
+    currentPin = "";
+    currentState = (volatileCipherLen > 0) ? STATE_PENDING_TX : STATE_IDLE;
+    // Red double-flash = PIN timeout
+    setLED(60, 0, 0);
+    delay(150);
+    setLED(0, 0, 0);
+    delay(80);
+    setLED(60, 0, 0);
+    delay(150);
+    setIdleLED();
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "Bitwarden Hardware Password Bridge Dev Environment",
+  "dockerComposeFile": "docker-compose.yml",
+  "service": "app",
+  "workspaceFolder": "/workspace",
+  "forwardPorts": [8080, 3000],
+
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "lts"
+    },
+    "ghcr.io/devcontainers/features/python:1": {
+      "version": "3.10"
+    }
+  },
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "bash",
+        "editor.formatOnSave": true
+      },
+      "extensions": [
+        "platformio.platformio-ide",
+        "esbenp.prettier-vscode",
+        "ms-vscode.cpptools",
+        "dbaeumer.vscode-eslint",
+        "ms-playwright.playwright"
+      ]
+    }
+  },
+  "postCreateCommand": "curl -fsSL https://antigravity.google/cli/install.sh | bash && echo '[[ -f /workspace/.devcontainer/setup-dev-nodes.sh ]] && bash /workspace/.devcontainer/setup-dev-nodes.sh' >> /root/.bashrc",
+  "remoteUser": "vscode"
+}

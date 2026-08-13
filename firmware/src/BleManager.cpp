@@ -1,0 +1,212 @@
+#include "BleManager.h"
+#include "Globals.h"
+#include "CryptoManager.h"
+#include <NimBLEDevice.h>
+#include <WiFi.h>
+
+#define BLE_SERVICE_UUID        "5c1b9a0d-b5be-4a40-8c0a-000000000000"
+#define BLE_CHAR_STATUS_UUID    "5c1b9a0d-b5be-4a40-8c0a-000000000001"
+#define BLE_CHAR_PAIR_UUID      "5c1b9a0d-b5be-4a40-8c0a-000000000002"
+#define BLE_CHAR_TYPE_UUID      "5c1b9a0d-b5be-4a40-8c0a-000000000003"
+#define BLE_CHAR_CONFIG_UUID    "5c1b9a0d-b5be-4a40-8c0a-000000000004"
+
+bool applyConfig(const String& body) {
+    bool rebootNeeded = false;
+    bool pin_enabled = body.indexOf("\"pin_enabled\":true") != -1;
+    preferences.putBool("pin_enabled", pin_enabled);
+    
+    int dn_start = body.indexOf("\"device_name\":\"");
+    if (dn_start != -1) {
+      dn_start += 15;
+      int dn_end = body.indexOf("\"", dn_start);
+      preferences.putString("device_name", body.substring(dn_start, dn_end));
+    }
+    
+    int v_start = body.indexOf("\"pin_v\":\"");
+    if (v_start != -1) {
+      v_start += 9;
+      int v_end = body.indexOf("\"", v_start);
+      preferences.putString("pin_v", body.substring(v_start, v_end));
+    }
+    
+    int p1_start = body.indexOf("\"pin_1\":\"");
+    if (p1_start != -1) {
+      p1_start += 9;
+      int p1_end = body.indexOf("\"", p1_start);
+      preferences.putString("pin_1", body.substring(p1_start, p1_end));
+    }
+    
+    int p2_start = body.indexOf("\"pin_2\":\"");
+    if (p2_start != -1) {
+      p2_start += 9;
+      int p2_end = body.indexOf("\"", p2_start);
+      preferences.putString("pin_2", body.substring(p2_start, p2_end));
+    }
+    
+    int wifi_s_start = body.indexOf("\"wifi_ssid\":\"");
+    if (wifi_s_start != -1) {
+      wifi_s_start += 13;
+      int wifi_s_end = body.indexOf("\"", wifi_s_start);
+      String ssid = body.substring(wifi_s_start, wifi_s_end);
+      String old_ssid = preferences.getString("wifi_ssid", "");
+      if (ssid != old_ssid) rebootNeeded = true;
+      if (ssid.length() > 0) {
+        preferences.putString("wifi_ssid", ssid);
+      } else {
+        preferences.remove("wifi_ssid"); // clear to force AP mode
+        preferences.remove("wifi_pass");
+      }
+    }
+    
+    int wifi_p_start = body.indexOf("\"wifi_password\":\"");
+    if (wifi_p_start != -1) {
+      wifi_p_start += 17;
+      int wifi_p_end = body.indexOf("\"", wifi_p_start);
+      String pass = body.substring(wifi_p_start, wifi_p_end);
+      String old_pass = preferences.getString("wifi_pass", "");
+      if (pass != old_pass) rebootNeeded = true;
+      preferences.putString("wifi_pass", pass);
+    }
+    
+    return rebootNeeded;
+}
+
+NimBLECharacteristic* pStatusChar = nullptr;
+
+void updateStatusChar() {
+    if (!pStatusChar) return;
+    String json = "{";
+    json += "\"paired\":" + String(currentState != STATE_UNPAIRED ? "true" : "false") + ",";
+    json += "\"deviceId\":\"" + WiFi.macAddress() + "\"";
+    json += "}";
+    pStatusChar->setValue((const uint8_t*)json.c_str(), json.length());
+}
+
+class BleConfigCallbacks: public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic* pChar) {
+        if (currentState == STATE_UNPAIRED) return;
+        std::string value = pChar->getValue();
+        String decrypted = decryptConfigPayload((const uint8_t*)value.data(), value.length());
+        
+        if (decrypted.length() > 0) {
+            bool requiresReboot = applyConfig(decrypted);
+            Serial.println("[BLE] Config decrypted and applied via BLE");
+            
+            // Refresh cached PIN config so changes take effect immediately
+            extern bool cachedPinEnabled;
+            extern String cachedPinV, cachedPin1, cachedPin2;
+            cachedPinEnabled = preferences.getBool("pin_enabled", true);
+            cachedPinV  = preferences.getString("pin_v",  "-...");
+            cachedPin1  = preferences.getString("pin_1",  "-..-");
+            cachedPin2  = preferences.getString("pin_2",  "--..");
+            
+            // If Wi-Fi details changed, reboot asynchronously so GATT ACK can be sent
+            if (requiresReboot) {
+                Serial.println("[BLE] WiFi Config changed. Rebooting in 2 seconds...");
+                pendingReboot = true;
+                pendingRebootTime = millis();
+            }
+        } else {
+            Serial.println("[BLE] Config decryption failed!");
+        }
+    }
+};
+
+class BlePairCallbacks: public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic* pChar) {
+        std::string value = pChar->getValue();
+        if (value.length() == 32) {
+            memcpy(aesKey, value.data(), 32);
+            preferences.putBytes("aes_key", aesKey, 32);
+            currentState = STATE_IDLE;
+            updateStatusChar();
+            Serial.println("[BLE] Paired and AES Key Saved.");
+            // Green flash = BLE pair confirmed
+            setLED(0, 60, 0);
+            delay(400);
+            setLED(0, 0, 0);
+            delay(100);
+            setLED(0, 60, 0);
+            delay(400);
+            setIdleLED();
+        } else {
+            Serial.println("[BLE] Invalid Pair Key Length.");
+        }
+    }
+};
+
+class BleTypeCallbacks: public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic* pChar) {
+        if (currentState == STATE_UNPAIRED) return;
+        
+        std::string value = pChar->getValue();
+        size_t len = value.length();
+        if (len < 29 || len > 513) return;
+
+        uint8_t slot = value[0];
+        const uint8_t* payload = (const uint8_t*)value.data() + 1;
+        size_t payloadLen = len - 1;
+
+        if (slot == 0) {
+            memcpy(volatileCipher, payload, payloadLen);
+            volatileCipherLen = payloadLen;
+            currentState = STATE_PENDING_TX;
+            Serial.println("[BLE] Payload stored in volatile RAM.");
+        } else if (slot == 1) {
+            preferences.putBytes("slot1", payload, payloadLen);
+            Serial.println("[BLE] Payload stored in Slot 1.");
+        } else if (slot == 2) {
+            preferences.putBytes("slot2", payload, payloadLen);
+            Serial.println("[BLE] Payload stored in Slot 2.");
+        }
+
+        // Amber pulse = payload received / stored
+        setLED(60, 25, 0);
+        delay(300);
+        setIdleLED();
+    }
+};
+
+class BleServerCallbacks : public NimBLEServerCallbacks {
+    void onConnect(NimBLEServer* pServer) {
+        Serial.println("[BLE] Client Connected");
+    }
+    void onDisconnect(NimBLEServer* pServer) {
+        Serial.println("[BLE] Client Disconnected. Restarting advertising...");
+        NimBLEDevice::startAdvertising();
+    }
+};
+
+void setupBLE(const String& deviceName) {
+    NimBLEDevice::init(deviceName.c_str());
+    NimBLEServer* pServer = NimBLEDevice::createServer();
+    pServer->setCallbacks(new BleServerCallbacks());
+    NimBLEService* pService = pServer->createService(BLE_SERVICE_UUID);
+
+    pStatusChar = pService->createCharacteristic(
+        BLE_CHAR_STATUS_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY
+    );
+    updateStatusChar();
+
+    NimBLECharacteristic* pPairChar = pService->createCharacteristic(
+        BLE_CHAR_PAIR_UUID, NIMBLE_PROPERTY::WRITE
+    );
+    pPairChar->setCallbacks(new BlePairCallbacks());
+
+    NimBLECharacteristic* pTypeChar = pService->createCharacteristic(
+        BLE_CHAR_TYPE_UUID, NIMBLE_PROPERTY::WRITE
+    );
+    pTypeChar->setCallbacks(new BleTypeCallbacks());
+
+    NimBLECharacteristic* pConfigChar = pService->createCharacteristic(
+        BLE_CHAR_CONFIG_UUID, NIMBLE_PROPERTY::WRITE
+    );
+    pConfigChar->setCallbacks(new BleConfigCallbacks());
+
+    pService->start();
+    NimBLEAdvertising* pAdvertising = NimBLEDevice::getAdvertising();
+    pAdvertising->addServiceUUID(BLE_SERVICE_UUID);
+    pAdvertising->setScanResponse(true);
+    pAdvertising->start();
+    Serial.println("[BLE] Advertising started.");
+}

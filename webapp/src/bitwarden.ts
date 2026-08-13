@@ -1,0 +1,348 @@
+import { BitwardenVaultItem, BitwardenFolder, HardwareTransmissionMode } from './types';
+import { deriveMasterPasswordHash, getSymmetricKey, decryptString } from './crypto';
+
+export interface VaultData {
+  folders: BitwardenFolder[];
+  items: BitwardenVaultItem[];
+}
+
+export const DEMO_VAULT_DATA: VaultData = {
+  folders: [
+    { id: 'f1', name: 'Work' },
+    { id: 'f2', name: 'Personal' }
+  ],
+  items: [
+    {
+      id: 'bw-item-1',
+      folderId: 'f1',
+      name: 'GitHub - Main Developer Account',
+      uri: 'https://github.com',
+      username: 'ric_dev',
+      encryptedPassword: 'SuperSecretB!twardenP@ss2026',
+      totp: '584920'
+    },
+    {
+      id: 'bw-item-2',
+      folderId: 'f1',
+      name: 'AWS Management Console',
+      uri: 'https://aws.amazon.com',
+      username: 'admin@company.internal',
+      encryptedPassword: 'K9$mX!92#vLq01P@word',
+      totp: '931048'
+    },
+    {
+      id: 'bw-item-3',
+      folderId: 'f2',
+      name: 'Corporate VPN / RDP Gateway',
+      uri: 'https://vpn.company.com',
+      username: 'ricardo.user',
+      encryptedPassword: 'SecureVPN#Passcode2026',
+      totp: '112940'
+    }
+  ]
+};
+
+export function parseBitwardenJson(jsonText: string): VaultData {
+  try {
+    const data = JSON.parse(jsonText);
+    const foldersRaw = data.folders || [];
+    const itemsRaw = data.items || data.ciphers || [];
+    
+    const folders = foldersRaw.map((f: any) => ({
+      id: f.id,
+      name: f.name || 'Unnamed Folder'
+    }));
+
+    const items: BitwardenVaultItem[] = [];
+    itemsRaw.forEach((item: any, idx: number) => {
+      const login = item.login || {};
+      const uri = login.uris?.[0]?.uri || item.uri || '';
+      items.push({
+        id: item.id || `imported-${idx}`,
+        folderId: item.folderId || null,
+        name: item.name || 'Unnamed Credential',
+        uri: uri,
+        username: login.username || '',
+        encryptedPassword: login.password || '',
+        totp: login.totp || ''
+      });
+    });
+
+    return { folders, items };
+  } catch (err: any) {
+    throw new Error(`Failed to parse Bitwarden JSON vault: ${err.message}`);
+  }
+}
+
+export async function syncBitwardenVaultApi(
+  serverUrl: string,
+  email: string,
+  masterPassword: string,
+  totpCode?: string,
+  onProgress?: (msg: string) => void
+): Promise<VaultData> {
+  let cleanServerUrl = serverUrl.trim().replace(/\/+$/, '');
+  
+  // @ts-ignore
+  const isDev = process.env.NODE_ENV === 'development';
+  
+  if (!cleanServerUrl) {
+    cleanServerUrl = isDev ? '' : 'https://bitwarden.com';
+  } else if (!cleanServerUrl.startsWith('http://') && !cleanServerUrl.startsWith('https://')) {
+    cleanServerUrl = 'https://' + cleanServerUrl;
+  }
+  const tokenEndpoint = `${cleanServerUrl}/identity/connect/token`;
+
+  const { hash: passwordHash, masterKeyBits } = await deriveMasterPasswordHash(email, masterPassword);
+
+  const bodyParams = new URLSearchParams();
+  bodyParams.append('grant_type', 'password');
+  bodyParams.append('username', email);
+  bodyParams.append('password', passwordHash);
+  bodyParams.append('scope', 'api offline_access');
+  bodyParams.append('client_id', 'web');
+  bodyParams.append('device_identifier', 'webapp-bridge');
+  bodyParams.append('device_name', 'Web App Bridge');
+  bodyParams.append('device_type', '9');
+  
+  if (totpCode) {
+    bodyParams.append('twoFactorProvider', '0'); // 0 = Authenticator, but this often works for Email 2FA too.
+    bodyParams.append('twoFactorToken', totpCode);
+  }
+
+  if (onProgress) onProgress('Authenticating with server...');
+  const tokenRes = await fetch(tokenEndpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: bodyParams.toString()
+  });
+
+  if (!tokenRes.ok) {
+    const errText = await tokenRes.text().catch(() => '');
+    let errMsg = errText || 'Invalid credentials or server URL';
+    try {
+      const errJson = JSON.parse(errText);
+      if (errJson.error === 'TwoFactorRequired') {
+        throw new Error('2FA_REQUIRED');
+      }
+      if (errJson.error_description) {
+        errMsg = errJson.error_description;
+      }
+    } catch (e) {
+      if (e instanceof Error && e.message === '2FA_REQUIRED') throw e;
+    }
+    throw new Error(`Bitwarden login failed (${tokenRes.status}): ${errMsg}`);
+  }
+
+  const tokenData = await tokenRes.json();
+  const accessToken = tokenData.access_token;
+
+  if (onProgress) onProgress('Downloading vault data...');
+  const syncEndpoint = `${cleanServerUrl}/api/sync`;
+  const syncRes = await fetch(syncEndpoint, {
+    headers: { Authorization: `Bearer ${accessToken}` }
+  });
+
+  if (!syncRes.ok) {
+    throw new Error(`Failed to sync Bitwarden vault (${syncRes.status})`);
+  }
+
+  const syncData = await syncRes.json();
+  
+  if (onProgress) onProgress('Decrypting items locally...');
+  let symKey: ArrayBuffer | null = null;
+  if (syncData.profile && syncData.profile.key) {
+    try {
+      symKey = await getSymmetricKey(masterKeyBits, syncData.profile.key);
+      const bytes = new Uint8Array(symKey);
+      let binary = '';
+      for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+      
+      // Store in sessionStorage so it survives a refresh, but is wiped when the tab closes.
+      sessionStorage.setItem('bw_session_key', btoa(binary));
+      
+      const timeoutSelect = document.getElementById('bw-lock-timeout') as HTMLSelectElement;
+      if (timeoutSelect) {
+        sessionStorage.setItem('bw_lock_timeout', timeoutSelect.value);
+      }
+    } catch (e) {
+      console.error("Failed to decrypt profile key", e);
+    }
+  }
+
+  const foldersRaw = syncData.folders || syncData.Folders || syncData.profile?.folders || [];
+  const folders = [];
+  for (const f of foldersRaw) {
+    let folderName = f.name || f.Name || 'Unnamed Folder';
+    if (symKey && folderName.includes('|')) {
+      folderName = await decryptString(folderName, symKey);
+    }
+    folders.push({
+      id: f.id || f.Id,
+      name: folderName
+    });
+  }
+
+  const ciphers = syncData.ciphers || syncData.Ciphers || syncData.profile?.ciphers || [];
+  const items: BitwardenVaultItem[] = [];
+
+  if (onProgress) onProgress('Decrypting vault data...');
+
+  const chunkSize = 100;
+  for (let i = 0; i < ciphers.length; i += chunkSize) {
+    if (onProgress) onProgress(`Decrypting vault data... (${i}/${ciphers.length})`);
+    
+    // Yield to the event loop so the UI can render updates without freezing
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    const chunk = ciphers.slice(i, i + chunkSize);
+    const chunkPromises = chunk.map(async (cipher: any, idxOffset: number) => {
+      const idx = i + idxOffset;
+      if (cipher.deletedDate != null) return null;
+      
+      const login = cipher.login || cipher.Login || {};
+      const uris = login.uris || login.Uris || [];
+      const uriRaw = uris[0]?.uri || uris[0]?.Uri || '';
+      
+      let itemName = cipher.name || cipher.Name || 'Unnamed Credential';
+      let username = login.username || login.Username || '';
+      let uri = uriRaw;
+      
+      if (symKey) {
+        if (itemName.includes('|')) itemName = await decryptString(itemName, symKey);
+        if (username.includes('|')) username = await decryptString(username, symKey);
+        if (uri.includes('|')) uri = await decryptString(uri, symKey);
+      }
+
+      const customFields: {name: string, value: string}[] = [];
+      const fieldsRaw = cipher.fields || cipher.Fields || [];
+      const fieldPromises = fieldsRaw.map(async (f: any) => {
+        let fName = f.name || f.Name || '';
+        let fValue = f.value || f.Value || '';
+        if (symKey) {
+          if (fName.includes('|')) fName = await decryptString(fName, symKey);
+          if (fValue.includes('|')) fValue = await decryptString(fValue, symKey);
+        }
+        if (fName && fValue) return { name: fName, value: fValue };
+        return null;
+      });
+      
+      const resolvedFields = (await Promise.all(fieldPromises)).filter(f => f !== null) as {name: string, value: string}[];
+      if (resolvedFields.length > 0) {
+        customFields.push(...resolvedFields);
+      }
+
+      return {
+        id: cipher.id || cipher.Id || `cipher-${idx}`,
+        folderId: cipher.folderId || cipher.FolderId || null,
+        name: itemName,
+        uri: uri,
+        username: username,
+        encryptedPassword: login.password || login.Password || '',
+        totp: login.totp || login.Totp || '',
+        customFields: customFields.length > 0 ? customFields : undefined
+      } as BitwardenVaultItem;
+    });
+
+    const resolvedChunk = (await Promise.all(chunkPromises)).filter(i => i !== null) as BitwardenVaultItem[];
+    items.push(...resolvedChunk);
+  }
+
+  return { folders, items };
+}
+
+export async function saveVaultItems(data: VaultData): Promise<void> {
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem('bitwardenVaultData', JSON.stringify(data));
+  }
+}
+
+export async function loadVaultItems(): Promise<VaultData> {
+  if (typeof localStorage !== 'undefined') {
+    const data = localStorage.getItem('bitwardenVaultData');
+    if (data) {
+      try {
+        const parsed = JSON.parse(data);
+        if (parsed.items && Array.isArray(parsed.items)) return parsed;
+      } catch (e) {}
+    }
+  }
+  return DEMO_VAULT_DATA;
+}
+
+/**
+ * Finds a vault item matching the domain of a target URL.
+ */
+export function findMatchingVaultItem(items: BitwardenVaultItem[], targetUrl: string): BitwardenVaultItem | null {
+  if (!targetUrl) return null;
+  try {
+    const targetHost = new URL(targetUrl).hostname.toLowerCase();
+    return (
+      items.find(item => {
+        if (!item.uri) return false;
+        try {
+          const itemHost = new URL(item.uri.startsWith('http') ? item.uri : `https://${item.uri}`).hostname.toLowerCase();
+          return targetHost.includes(itemHost) || itemHost.includes(targetHost);
+        } catch {
+          return targetUrl.toLowerCase().includes(item.uri.toLowerCase());
+        }
+      }) || null
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Formats a Bitwarden vault item payload based on transmission mode.
+ */
+export async function formatBitwardenPayload(
+  item: BitwardenVaultItem,
+  mode: HardwareTransmissionMode,
+  sequence?: string[]
+): Promise<string> {
+  const plaintextPassword = await decryptPassword(item);
+  
+  if (mode === 'custom_sequence' && sequence) {
+    let payload = '';
+    for (const step of sequence) {
+      if (step === 'username') payload += item.username || '';
+      else if (step === 'password') payload += plaintextPassword;
+      else if (step === 'totp') payload += item.totp || '';
+      else if (step === 'tab') payload += '\t';
+      else if (step === 'enter') payload += '\n';
+      else if (step === 'space') payload += ' ';
+      else if (step.startsWith('custom:')) payload += step.substring(7);
+      else if (step.startsWith('cf:')) {
+        const cfIndex = parseInt(step.split(':')[1]);
+        if (item.customFields && item.customFields[cfIndex]) {
+          payload += item.customFields[cfIndex].value;
+        }
+      }
+    }
+    return payload;
+  }
+
+  switch (mode) {
+    case 'password_only':
+      return plaintextPassword;
+    case 'username_tab_password':
+      return `${item.username}\t${plaintextPassword}\n`;
+    case 'totp_only':
+      return item.totp || '';
+    default:
+      return plaintextPassword;
+  }
+}
+
+export async function decryptPassword(item: BitwardenVaultItem): Promise<string> {
+  if (!item.encryptedPassword) return '';
+  const sessionKeyB64 = sessionStorage.getItem('bw_session_key');
+  if (sessionKeyB64 && item.encryptedPassword.includes('|')) {
+    const binary = atob(sessionKeyB64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return await decryptString(item.encryptedPassword, bytes.buffer);
+  }
+  return item.encryptedPassword;
+}

@@ -1,0 +1,33 @@
+# Antigravity CLI persistence & runtime state
+.antigravity/
+.gemini/
+
+# Node / WebApp dependencies & build artifacts
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+/webapp/dist/
+/webapp/build/
+*.zip
+
+# PlatformIO / Firmware build artifacts
+.pio/
+.pioenvs/
+.piolibdeps/
+*.bin
+*.elf
+*.hex
+
+# DevContainer generated certs & demo data
+.devcontainer/ssl/
+.devcontainer/data/
+old_files/
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
