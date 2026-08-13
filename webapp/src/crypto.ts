@@ -1,10 +1,8 @@
-import * as forge from 'node-forge';
-
 /**
- * Node-Forge Crypto Engine for Bitwarden Hardware Bridge
+ * WebCrypto Engine for VaultNode
  * 
- * Replaces window.crypto.subtle because the WebCrypto API is
- * blocked in insecure HTTP contexts (which the ESP32 serves over its AP).
+ * Replaces node-forge with the native browser WebCrypto API for massive
+ * performance gains now that the WebApp runs in a Secure Context (HTTPS).
  */
 
 function stringToUint8Array(str: string): Uint8Array {
@@ -13,10 +11,22 @@ function stringToUint8Array(str: string): Uint8Array {
   return arr;
 }
 
-function uint8ArrayToString(arr: Uint8Array): string {
-  let str = '';
-  for(let i=0; i<arr.length; i++) str += String.fromCharCode(arr[i]);
-  return str;
+function base64ToUint8Array(base64: string): Uint8Array {
+  const binaryString = window.atob(base64);
+  const len = binaryString.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binaryString.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.byteLength; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return window.btoa(binary);
 }
 
 /**
@@ -24,113 +34,129 @@ function uint8ArrayToString(arr: Uint8Array): string {
  * Packs output into binary buffer: [12-byte IV][Ciphertext + 16-byte Auth Tag]
  */
 export async function encryptPayload(plaintext: string, keyBytes: Uint8Array): Promise<Uint8Array> {
-  const keyStr = uint8ArrayToString(keyBytes);
   const ivBytes = new Uint8Array(12);
-  if (!window.crypto?.getRandomValues) {
-    throw new Error('Secure random number generation is not available. HTTPS is required.');
-  }
   window.crypto.getRandomValues(ivBytes);
   
-  const ivStr = uint8ArrayToString(ivBytes);
+  const key = await window.crypto.subtle.importKey(
+    'raw',
+    keyBytes as any,
+    { name: 'AES-GCM' },
+    false,
+    ['encrypt']
+  );
   
-  const cipher = forge.cipher.createCipher('AES-GCM', keyStr);
-  cipher.start({ iv: ivStr });
-  cipher.update(forge.util.createBuffer(forge.util.encodeUtf8(plaintext)));
-  cipher.finish();
+  const encodedText = new TextEncoder().encode(plaintext);
   
-  const ciphertext = stringToUint8Array(cipher.output.getBytes());
-  const tag = stringToUint8Array(cipher.mode.tag.getBytes());
+  // encrypt returns ciphertext + tag appended automatically in WebCrypto
+  const encrypted = await window.crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: ivBytes as any, tagLength: 128 },
+    key,
+    encodedText as any
+  );
   
-  const packet = new Uint8Array(ivBytes.length + ciphertext.length + tag.length);
+  const encryptedBytes = new Uint8Array(encrypted);
+  
+  const packet = new Uint8Array(ivBytes.length + encryptedBytes.length);
   packet.set(ivBytes, 0);
-  packet.set(ciphertext, ivBytes.length);
-  packet.set(tag, ivBytes.length + ciphertext.length);
+  packet.set(encryptedBytes, ivBytes.length);
   
   return packet;
 }
 
 export async function deriveMasterPasswordHash(email: string, masterPassword: string): Promise<{ hash: string; masterKeyBits: ArrayBuffer }> {
-  return new Promise((resolve, reject) => {
-    // Step 1: masterKeyBits (PBKDF2-HMAC-SHA256, 600000 iter)
-    // Use async pbkdf2 to prevent locking up the browser
-    forge.pkcs5.pbkdf2(
-      forge.util.encodeUtf8(masterPassword),
-      forge.util.encodeUtf8(email.toLowerCase()),
-      600000,
-      32,
-      forge.md.sha256.create(),
-      (err, masterKeyStr) => {
-        if (err) return reject(err);
-        
-        // Step 2: hash (PBKDF2-HMAC-SHA256, 1 iter)
-        forge.pkcs5.pbkdf2(
-          masterKeyStr,
-          forge.util.encodeUtf8(masterPassword),
-          1,
-          32,
-          forge.md.sha256.create(),
-          (err2, hashStr) => {
-            if (err2) return reject(err2);
-            
-            const masterKeyBytes = stringToUint8Array(masterKeyStr);
-            resolve({ 
-              hash: forge.util.encode64(hashStr), 
-              masterKeyBits: masterKeyBytes.buffer as ArrayBuffer 
-            });
-          }
-        );
-      }
-    );
-  });
+  const encoder = new TextEncoder();
+  const passBytes = encoder.encode(masterPassword);
+  const saltBytes = encoder.encode(email.toLowerCase());
+  
+  const baseKey = await window.crypto.subtle.importKey(
+    'raw', passBytes as any, { name: 'PBKDF2' }, false, ['deriveKey', 'deriveBits']
+  );
+  
+  const masterKeyBits = await window.crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: saltBytes as any,
+      iterations: 600000,
+      hash: 'SHA-256'
+    },
+    baseKey,
+    256 // 32 bytes
+  );
+  
+  const masterKeyCrypto = await window.crypto.subtle.importKey(
+    'raw', masterKeyBits, { name: 'PBKDF2' }, false, ['deriveBits']
+  );
+  
+  const hashBits = await window.crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: passBytes as any,
+      iterations: 1,
+      hash: 'SHA-256'
+    },
+    masterKeyCrypto,
+    256 // 32 bytes
+  );
+  
+  return {
+    hash: uint8ArrayToBase64(new Uint8Array(hashBits)),
+    masterKeyBits: masterKeyBits
+  };
 }
 
 export async function getSymmetricKey(masterKeyBits: ArrayBuffer, profileKeyStr: string): Promise<ArrayBuffer> {
-  const masterKeyBytes = new Uint8Array(masterKeyBits);
-  const masterKeyStr = uint8ArrayToString(masterKeyBytes);
+  const masterKey = await window.crypto.subtle.importKey(
+    'raw', masterKeyBits, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+  );
   
-  // HKDF Expand equivalent using HMAC directly
-  // hmac(masterKey, 'enc' + 0x01)
-  const hmac = forge.hmac.create();
-  hmac.start('sha256', masterKeyStr);
-  const info = forge.util.encodeUtf8('enc');
-  hmac.update(info + String.fromCharCode(1));
-  const encKeyStr = hmac.digest().getBytes();
+  // HKDF Expand equivalent using HMAC directly: hmac(masterKey, 'enc' + 0x01)
+  const info = new TextEncoder().encode('enc\x01');
+  const encKeyBits = await window.crypto.subtle.sign('HMAC', masterKey, info as any);
+  
+  const encKey = await window.crypto.subtle.importKey(
+    'raw', encKeyBits, { name: 'AES-CBC' }, false, ['decrypt']
+  );
   
   const parts = profileKeyStr.split('|');
   const typeIv = parts[0].split('.');
-  const ivStr = forge.util.decode64(typeIv[1]);
-  const ctStr = forge.util.decode64(parts[1]);
+  const ivStr = typeIv[1];
+  const ctStr = parts[1];
   
-  const decipher = forge.cipher.createDecipher('AES-CBC', encKeyStr);
-  decipher.start({ iv: ivStr });
-  decipher.update(forge.util.createBuffer(ctStr));
-  if (!decipher.finish()) {
-    throw new Error('Symmetric key decryption failed');
-  }
+  const ivBytes = base64ToUint8Array(ivStr);
+  const ctBytes = base64ToUint8Array(ctStr);
   
-  const symKeyStr = decipher.output.getBytes();
-  return stringToUint8Array(symKeyStr).buffer as ArrayBuffer;
+  const symKeyBits = await window.crypto.subtle.decrypt(
+    { name: 'AES-CBC', iv: ivBytes as any },
+    encKey,
+    ctBytes as any
+  );
+  
+  return symKeyBits;
 }
 
 export async function decryptString(encStr: string | null | undefined, symKey: ArrayBuffer): Promise<string> {
   if (!encStr || !encStr.includes('|')) return encStr || '';
   try {
     const symKeyBytes = new Uint8Array(symKey).slice(0, 32);
-    const symKeyStr = uint8ArrayToString(symKeyBytes);
+    const key = await window.crypto.subtle.importKey(
+      'raw', symKeyBytes as any, { name: 'AES-CBC' }, false, ['decrypt']
+    );
     
     const parts = encStr.split('|');
     const typeIv = parts[0].split('.');
-    const ivStr = forge.util.decode64(typeIv[1]);
-    const ctStr = forge.util.decode64(parts[1]);
+    const ivStr = typeIv[1];
+    const ctStr = parts[1];
     
-    const decipher = forge.cipher.createDecipher('AES-CBC', symKeyStr);
-    decipher.start({ iv: ivStr });
-    decipher.update(forge.util.createBuffer(ctStr));
-    if (!decipher.finish()) {
-      throw new Error('String decryption failed');
-    }
+    const ivBytes = base64ToUint8Array(ivStr);
+    const ctBytes = base64ToUint8Array(ctStr);
     
-    return forge.util.decodeUtf8(decipher.output.getBytes());
+    const decrypted = await window.crypto.subtle.decrypt(
+      { name: 'AES-CBC', iv: ivBytes as any },
+      key,
+      ctBytes as any
+    );
+    
+    return new TextDecoder().decode(decrypted);
   } catch (e) {
     return `[Decryption Failed: ${encStr.slice(0, 20)}...]`;
   }

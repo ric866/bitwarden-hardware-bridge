@@ -1,5 +1,6 @@
 import { BitwardenVaultItem, BitwardenFolder, HardwareTransmissionMode } from './types';
 import { deriveMasterPasswordHash, getSymmetricKey, decryptString } from './crypto';
+import { TOTP } from 'totp-generator';
 
 export interface VaultData {
   folders: BitwardenFolder[];
@@ -174,11 +175,15 @@ export async function syncBitwardenVaultApi(
       let itemName = cipher.name || cipher.Name || 'Unnamed Credential';
       let username = login.username || login.Username || '';
       let uri = uriRaw;
+      let password = login.password || login.Password || '';
+      let totp = login.totp || login.Totp || '';
       
       if (symKey) {
         if (itemName.includes('|')) itemName = await decryptString(itemName, symKey);
         if (username.includes('|')) username = await decryptString(username, symKey);
         if (uri.includes('|')) uri = await decryptString(uri, symKey);
+        if (password.includes('|')) password = await decryptString(password, symKey);
+        if (totp.includes('|')) totp = await decryptString(totp, symKey);
       }
 
       const customFields: {name: string, value: string}[] = [];
@@ -205,8 +210,8 @@ export async function syncBitwardenVaultApi(
         name: itemName,
         uri: uri,
         username: username,
-        encryptedPassword: login.password || login.Password || '',
-        totp: login.totp || login.Totp || '',
+        encryptedPassword: password,
+        totp: totp,
         customFields: customFields.length > 0 ? customFields : undefined
       } as BitwardenVaultItem;
     });
@@ -275,11 +280,15 @@ export async function formatBitwardenPayload(
     for (const step of sequence) {
       if (step === 'username') payload += item.username || '';
       else if (step === 'password') payload += plaintextPassword;
-      else if (step === 'totp') payload += item.totp || '';
+      else if (step === 'totp') payload += await resolveTotp(item.totp || '');
       else if (step === 'tab') payload += '\t';
       else if (step === 'enter') payload += '\n';
       else if (step === 'space') payload += ' ';
       else if (step.startsWith('custom:')) payload += step.substring(7);
+      else if (step.startsWith('delay:')) {
+        const ms = step.substring(6);
+        payload += String.fromCharCode(0x1F) + ms + String.fromCharCode(0x1F);
+      }
       else if (step.startsWith('cf:')) {
         const cfIndex = parseInt(step.split(':')[1]);
         if (item.customFields && item.customFields[cfIndex]) {
@@ -296,9 +305,26 @@ export async function formatBitwardenPayload(
     case 'username_tab_password':
       return `${item.username}\t${plaintextPassword}\n`;
     case 'totp_only':
-      return item.totp || '';
-    default:
-      return plaintextPassword;
+      return await resolveTotp(item.totp || '');
+  }
+  return '';
+}
+
+async function resolveTotp(totpSeed: string): Promise<string> {
+  if (!totpSeed) return '';
+  try {
+    let secret = totpSeed;
+    // Extract secret if it's an otpauth URI
+    if (totpSeed.startsWith('otpauth://')) {
+      const url = new URL(totpSeed);
+      secret = url.searchParams.get('secret') || totpSeed;
+    }
+    // totp-generator expects a base32 string
+    const result = await TOTP.generate(secret);
+    return result.otp;
+  } catch (e) {
+    console.warn("Failed to generate TOTP", e);
+    return "[TOTP ERROR]";
   }
 }
 

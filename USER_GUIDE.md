@@ -8,8 +8,7 @@ Welcome to VaultNode! This hardware bridge acts as a physical companion to your 
 - **Offline Slots:** Store up to 2 heavily encrypted credential strings in the hardware's non-volatile memory for on-the-go offline use.
 - **Bluetooth Low Energy (BLE):** All communication is completely decoupled from your WiFi network.
 - **Physical Security:** Requires a physical Morse-code style PIN to unlock and type.
-- **Secure Configuration:** Bridge settings (WiFi, PINs, Device Name) are managed entirely via your Bitwarden Vault, meaning the device itself cannot expose your WiFi credentials.
-- **Power Saving Mode:** WiFi is fully disabled if no network is configured, turning the ESP32 into a low-power pure BLE HID device.
+- **Secure Configuration:** Bridge settings (PINs, Device Name, Keymaps) are managed entirely via your Bitwarden Vault.
 
 ---
 
@@ -19,7 +18,7 @@ When you first plug in the hardware bridge, it needs to be paired to your Bitwar
 
 1. **Power the Bridge:** Plug the bridge into your PC. The LED will pulse **Cyan**, indicating it is unpaired and ready.
 2. **Access the Web App:** 
-   - Load the VaultNode Progressive Web App (PWA) on your host PC or phone.
+   - Load the VaultNode Progressive Web App (PWA) on your host PC or phone. Ensure the PWA is hosted on an **HTTPS** URL (e.g. GitHub Pages), as Web Bluetooth is blocked on standard HTTP.
 3. **Connect via BLE:** In the Web App, click the "Connect to Bridge" button (or the connect button in the header) to securely connect to the bridge over Web Bluetooth.
 4. **Provisioning JSON:** The Web App will provide a Provisioning JSON block containing a randomly generated 256-bit AES Hardware Security Key. It is stored in the item's password field **and** in a hidden custom field (`hw_aes_key`) for reliable retrieval.
 5. **Import to Bitwarden:** Copy this JSON block and import it into your Bitwarden Vault (Tools -> Import Data -> Format: Bitwarden (json)).
@@ -30,8 +29,6 @@ When you first plug in the hardware bridge, it needs to be paired to your Bitwar
 Your bridge is managed entirely through the newly imported Bitwarden vault item (default name: `bitwarden-bridge`).
 
 1. Edit the item in Bitwarden and modify the **Custom Fields** to configure the bridge (all custom fields except `hw_aes_key` and `hw_device_id` are completely optional):
-   - `wifi_ssid`: Your home WiFi network name (optional, if you want the PWA accessible directly from the device's IP). Leave blank to disable WiFi and save power!
-   - `wifi_password`: Your home WiFi network password.
    - `pin_enabled`: `true` or `false` (enables/disables the physical security PINs).
    - `pin_v`: The Morse-code PIN for Volatile RAM (e.g. `-...`)
    - `pin_1`: The Morse-code PIN for Offline Slot 1 (e.g. `-..-`)
@@ -39,7 +36,7 @@ Your bridge is managed entirely through the newly imported Bitwarden vault item 
    - `device_name`: The Bluetooth and mDNS name for the bridge.
    - `retype_timeout`: The duration in seconds (default `10`) that the bridge remains in the **READY TO FIRE** state after typing, allowing you to press again to re-type.
    - `map_<char>`: Custom character replacements for non-US keyboard layouts (e.g. a custom field named `map_@` with value `"` and `map_"` with value `@` to adapt to UK layout differences).
-2. **Sync Configuration:** The next time you connect your bridge via BLE in the Web App, it will securely encrypt these custom fields and send them to the device. If you updated the WiFi credentials or device name, the bridge will automatically apply them on next boot!
+2. **Sync Configuration:** The next time you connect your bridge via BLE in the Web App, it will securely encrypt these custom fields and send them to the device. If you updated the device name, the bridge will automatically apply it on the next boot!
 
 ## 2.5 Web App Vault Lock
 
@@ -113,3 +110,44 @@ If you lose your Bitwarden vault item or want to unpair the bridge:
 *   **Red double-flash:** Error — incorrect PIN, decryption failure, or connection issue.
 *   **Orange flash:** Factory Reset warning — keep holding! (5 second mark)
 *   **Bright White:** Factory wipe complete — device will reboot into unpaired state.
+
+---
+
+## 5. Testing & Development
+
+If you are developing for VaultNode or just want to test the Web App without linking your real Bitwarden account, a complete local testing environment is provided via Docker.
+
+1. **Dev Container:** Open the repository in VS Code and select "Reopen in Container". This will automatically spin up a secure, isolated development environment.
+2. **Local Vaultwarden:** A local instance of Vaultwarden (an open-source Bitwarden compatible server) will be started alongside the dev container.
+3. **Self-Signed SSL:** Web Bluetooth requires a secure context (HTTPS). The dev container automatically generates self-signed SSL certificates so the local Vaultwarden server can be accessed securely.
+4. **Demo Data Script:** During startup, a Python script (`generate-demo-vault.py`) automatically generates a large `demo-vault.json` file populated with over 50 realistic dummy credentials, folders, and custom fields. You can import this file directly into your local Vaultwarden instance or via the "Import JSON" feature in the Web App to test search, folders, and hardware integration instantly!
+
+---
+
+## 5. Security & Anti-Phishing (CRITICAL)
+
+VaultNode uses Bitwarden's zero-knowledge encryption architecture. This means your vault is downloaded **encrypted**, and the WebApp MUST have your Master Password to decrypt your credentials locally before sending them to the hardware.
+
+**Because the WebApp requires your Master Password to function, Phishing is your primary threat.** 
+If an attacker creates a typo-squatted clone of the WebApp (e.g. `vaultn0de.io`), and you accidentally visit it and type your Master Password, the attacker instantly steals your password and your vault.
+
+Because a malicious execution environment cannot be trusted to warn you, we strongly recommend the following strategies:
+
+### Strategy 1: Private Self-Hosting (Recommended)
+Because the WebApp is purely static HTML/CSS/JS with no backend server, you should self-host the `webapp/dist` folder on a secret, private URL (e.g. your own GitHub Pages, Cloudflare Pages, or a local NAS). A phisher cannot typo-squat you if they don't know your private domain.
+
+### Strategy 2: "Add to Home Screen" (PWA Installation)
+Once you visit the authentic URL (or your private self-hosted URL) on your Desktop or Mobile device, click **"Install App"** (Chrome/Edge) or **"Add to Home Screen"** (iOS/Android). 
+This creates a standalone app icon. **Only launch the WebApp using this icon.** By never using a browser URL bar, you eliminate the risk of typo-squatting entirely.
+
+### Strategy 3: The Hardware URL Bookmark
+To guarantee you always visit the correct URL when on a new PC, the ESP32 acts as a physical, un-phishable bookmark. 
+- **Rapidly tap the button exactly 4 times.** 
+- The hardware will automatically type the URL into your browser and press Enter!
+
+*Note: For security and predictability, there is no default fallback URL. The device will only type a URL if you have explicitly configured one.*
+
+To configure your custom self-hosted URL:
+1. When you first pair the device (or by manually adding it later), ensure your Bitwarden item has a custom field named `vaultnode_url` (e.g., `https://vault.my-private-nas.com`).
+2. Connect your bridge via BLE in the WebApp to sync the configuration.
+3. Your hardware will now securely type your custom, private URL whenever you use the 4-tap sequence!

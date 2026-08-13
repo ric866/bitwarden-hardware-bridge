@@ -2,10 +2,7 @@
 #include "BleManager.h"
 #include "CryptoManager.h"
 #include "KeyboardManager.h"
-#include <WiFi.h>
-#include <WebServer.h>
-#include <LittleFS.h>
-#include <ESPmDNS.h>
+
 
 DeviceState currentState = STATE_UNPAIRED;
 Preferences preferences;
@@ -25,7 +22,7 @@ String cachedKeymap = "";
 uint32_t cachedRetypeTimeout = 10000;
 unsigned long lastTypeTime = 0;
 
-WebServer server(80);
+
 
 void setLED(uint8_t r, uint8_t g, uint8_t b)
 {
@@ -98,8 +95,7 @@ void setup()
 
   initKeyboard();
 
-  if (!LittleFS.begin(true))
-    Serial.println("LittleFS Error");
+
 
   preferences.begin("bitwarden", false);
   if (preferences.getBytesLength("aes_key") == 32)
@@ -113,39 +109,7 @@ void setup()
   }
 
   String deviceName = preferences.getString("device_name", "bitwarden-bridge");
-  String savedSsid = preferences.getString("wifi_ssid", "");
-  String savedPass = preferences.getString("wifi_pass", "");
 
-  if (savedSsid.length() > 0)
-  {
-    WiFi.mode(WIFI_STA);
-    WiFi.begin(savedSsid.c_str(), savedPass.c_str());
-    unsigned long startAttemptTime = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - startAttemptTime < 8000)
-    {
-      delay(500);
-    }
-  }
-
-  if (savedSsid.length() > 0 && WiFi.status() == WL_CONNECTED)
-  {
-    MDNS.begin(deviceName.c_str());
-    server.serveStatic("/", LittleFS, "/");
-    server.onNotFound([]()
-                      {
-      if (!server.uri().startsWith("/api/")) {
-        File file = LittleFS.open("/index.html", "r");
-        server.streamFile(file, "text/html");
-        file.close();
-      } else {
-        server.send(404, "text/plain", "Not Found");
-      } });
-    server.begin();
-  }
-  else
-  {
-    WiFi.mode(WIFI_OFF);
-  }
 
   setupBLE(deviceName);
 
@@ -164,8 +128,8 @@ bool isBtnPressed = false;
 unsigned long btnPressStart = 0;
 String currentPin = "";
 unsigned long lastPinInputTime = 0;
-int clickCount = 0;
-unsigned long lastClickTime = 0;
+int tapCount = 0;
+unsigned long lastTapTime = 0;
 
 void executeSlot(int slot)
 {
@@ -199,8 +163,7 @@ void executeSlot(int slot)
 
 void loop()
 {
-  if (WiFi.status() == WL_CONNECTED)
-    server.handleClient();
+
   if (pendingReboot && millis() - pendingRebootTime > 2000)
     ESP.restart();
 
@@ -251,14 +214,20 @@ void loop()
       if (duration > 50)
       { // Ignore sub-50ms bounces
         bool isLongPress = (duration >= 400);
+        
+        // Universal tap tracking
+        if (!isLongPress) {
+            tapCount++;
+            lastTapTime = millis();
+        } else {
+            tapCount = 0;
+        }
 
         if (currentState == STATE_READY_TO_FIRE)
         {
           if (isLongPress)
           {
-            // Long press = cancel; wipe volatile payload if slot 0
-            if (selectedSlot == 0)
-              volatileCipherLen = 0;
+            // Long press = cancel; do NOT wipe volatile payload (persist until power cycle or replace)
             currentState = (volatileCipherLen > 0) ? STATE_PENDING_TX : STATE_IDLE;
             lastTypeTime = 0;
             setIdleLED();
@@ -321,15 +290,9 @@ void loop()
         }
         else
         {
-          // PIN disabled — multi-click slot selection
-          if (!isLongPress && (currentState == STATE_IDLE || currentState == STATE_PENDING_TX))
+          // Long press shortcut for slot 0 (when PIN disabled)
+          if (isLongPress && (currentState == STATE_IDLE || currentState == STATE_PENDING_TX))
           {
-            clickCount++;
-            lastClickTime = millis();
-          }
-          else if (isLongPress && (currentState == STATE_IDLE || currentState == STATE_PENDING_TX))
-          {
-            // Long press shortcut: arm slot 0 directly without waiting for click timeout
             selectedSlot = 0;
             currentState = STATE_READY_TO_FIRE;
             lastTypeTime = 0;
@@ -340,28 +303,48 @@ void loop()
     }
   }
 
-  // Multi-click timeout evaluation (PIN disabled)
-  if (!cachedPinEnabled && clickCount > 0 && millis() - lastClickTime > 600)
+  // Universal tap timeout evaluation
+  if (tapCount > 0 && millis() - lastTapTime > 600)
   {
-    if (clickCount == 1)
+    if (tapCount == 4)
     {
-      selectedSlot = 0;
-      currentState = STATE_READY_TO_FIRE;
-      lastTypeTime = 0;
+      // ALWAYS type URL on exactly 4 taps (if configured)
+      String url = preferences.getString("vaultnode_url", "");
+      if (url.length() > 0) {
+        typeString(url);
+        typeString("\n");
+      }
+      
+      // Reset any pending PIN entry state
+      if (currentState == STATE_ENTERING_PIN) {
+        currentPin = "";
+        currentState = (volatileCipherLen > 0) ? STATE_PENDING_TX : STATE_IDLE;
+      }
     }
-    else if (clickCount == 2)
+    else if (!cachedPinEnabled)
     {
-      selectedSlot = 1;
-      currentState = STATE_READY_TO_FIRE;
-      lastTypeTime = 0;
+      // If PIN is disabled, process other taps for offline slots
+      if (tapCount == 1)
+      {
+        selectedSlot = 0;
+        currentState = STATE_READY_TO_FIRE;
+        lastTypeTime = 0;
+      }
+      else if (tapCount == 2)
+      {
+        selectedSlot = 1;
+        currentState = STATE_READY_TO_FIRE;
+        lastTypeTime = 0;
+      }
+      else if (tapCount >= 3)
+      {
+        selectedSlot = 2; // Restored to 3 taps
+        currentState = STATE_READY_TO_FIRE;
+        lastTypeTime = 0;
+      }
     }
-    else if (clickCount >= 3)
-    {
-      selectedSlot = 2;
-      currentState = STATE_READY_TO_FIRE;
-      lastTypeTime = 0;
-    }
-    clickCount = 0;
+    
+    tapCount = 0;
     setIdleLED();
   }
 
@@ -383,10 +366,36 @@ void loop()
   // Re-type timeout evaluation (armed slot returns to idle after timeout)
   if (currentState == STATE_READY_TO_FIRE && lastTypeTime > 0 && millis() - lastTypeTime > cachedRetypeTimeout)
   {
-    if (selectedSlot == 0)
-      volatileCipherLen = 0;
     currentState = (volatileCipherLen > 0) ? STATE_PENDING_TX : STATE_IDLE;
     lastTypeTime = 0;
     setIdleLED();
+  }
+
+  // LED Pulsing logic for Idle/Unpaired states
+  static unsigned long lastPulseUpdate = 0;
+  static bool wasPulsing = false;
+  if (!isBtnPressed && currentState != STATE_ENTERING_PIN)
+  {
+    bool shouldPulse = (currentState == STATE_UNPAIRED || (currentState == STATE_IDLE && !deviceConnected));
+    if (shouldPulse)
+    {
+      if (millis() - lastPulseUpdate > 30) // ~33 FPS
+      {
+        lastPulseUpdate = millis();
+        long t = millis() % 2000;
+        float factor = (t < 1000) ? (t / 1000.0) : ((2000 - t) / 1000.0);
+        
+        if (currentState == STATE_UNPAIRED)
+          setLED(0, 10 + 40 * factor, 10 + 40 * factor); // Cyan pulse
+        else
+          setLED(1 + 4 * factor, 1 + 4 * factor, 1 + 4 * factor); // Dim white pulse
+      }
+      wasPulsing = true;
+    }
+    else if (wasPulsing)
+    {
+      wasPulsing = false;
+      setIdleLED();
+    }
   }
 }

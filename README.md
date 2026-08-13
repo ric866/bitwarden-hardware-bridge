@@ -9,12 +9,13 @@ The webapp connects to your Bitwarden vault, decrypts your credentials securely 
 ## Key Features
 
 - **Zero Host-Side Daemons**: Operates via Web Bluetooth directly from your browser. No host software agents, drivers, or local background daemons are required!
-- **Bitwarden Vault Integration**: Managed entirely through your Bitwarden vault. Bridge configuration (WiFi, PINs, Device Name) and AES keys are synced from your vault.
-- **AES-256-GCM Encryption**: Encrypts credentials in the browser using `node-forge` prior to BLE transmission, ensuring the hardware never sees plaintext until physically triggered.
+- **Bitwarden Vault Integration**: Managed entirely through your Bitwarden vault. Bridge configuration (PINs, Device Name, Retype Timeout) and AES keys are synced from your vault.
+- **AES-256-GCM Encryption**: Encrypts credentials in the browser using the **Native Web Crypto API** prior to BLE transmission, ensuring the hardware never sees plaintext until physically triggered.
 - **Zero-Knowledge JIT Decryption**: Bitwarden servers only store ciphertext. The browser downloads the vault and decrypts *metadata* (titles/URLs) in RAM. **Passwords remain encrypted in the browser's RAM** until the exact moment you click "Send to Bridge", at which point the password is Just-In-Time (JIT) decrypted and instantly re-encrypted with the Hardware AES Key before transmission.
 - **Physical Morse-Code PIN**: Requires physical user presence via a Morse-code PIN entered on a physical button to unlock the payload and inject keystrokes.
 - **Offline Slots**: Save up to 2 encrypted credential strings directly into the hardware's Non-Volatile Memory for true offline typing without a browser.
-- **Power Saving Mode**: By leaving the `wifi_ssid` field blank in Bitwarden, the ESP32 turns off its WiFi radio and WebServer, running purely as an ultra low-power BLE HID device.
+- **Anti-Phishing Hardware Bookmark**: Rapidly tapping the button 4 times acts as an un-phishable hardware bookmark, injecting your custom, private self-hosted WebApp URL directly into your browser to prevent typo-squatting.
+- **Low Power BLE**: Operates purely as an ultra low-power BLE HID device, ensuring long battery life, with built-in auto-retry logic for connection stability.
 - **JSON Provisioning**: Initial pairing generates a Bitwarden Vault JSON payload for immediate importing, completely removing the need to manage secret keys manually.
 
 ---
@@ -33,7 +34,7 @@ bitwarden-hardware-bridge/
 │   └── dist/              # Built WebApp bundle
 ├── firmware/              # ESP32-S3 PlatformIO Firmware
 │   ├── platformio.ini     # ESP32-S3 DevKitC-1 with NimBLE & USB CDC/HID configuration
-│   └── src/               # WiFi, BLE GATT server & USB HID Keyboard firmware
+│   └── src/               # BLE GATT server & USB HID Keyboard firmware
 └── README.md              # Repository documentation and setup guide
 ```
 
@@ -44,7 +45,7 @@ bitwarden-hardware-bridge/
 | Action | Command | Description |
 | :--- | :--- | :--- |
 | **Build WebApp** | `cd webapp && npm run build` | Compiles TypeScript & Webpack bundle into `webapp/dist` |
-| **Upload LittleFS** | `cd firmware && pio run -t uploadfs` | Copies `webapp/dist` files into ESP32 LittleFS partition |
+
 | **Build Firmware** | `cd firmware && pio run` | Compiles ESP32-S3 firmware binary via PlatformIO |
 | **Flash ESP32-S3** | `cd firmware && pio run -t upload` | Programs connected ESP32-S3 chip (Requires BOOT button sequence) |
 

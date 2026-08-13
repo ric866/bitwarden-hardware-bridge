@@ -22,6 +22,7 @@ extern size_t volatileCipherLen;
 extern bool pendingReboot;
 extern unsigned long pendingRebootTime;
 extern int selectedSlot;
+extern bool deviceConnected;
 
 // Cached PIN & device config (defined in main.cpp, refreshed after BLE config write)
 extern bool cachedPinEnabled;

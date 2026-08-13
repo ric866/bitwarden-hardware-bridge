@@ -26,8 +26,8 @@ This repository includes a fully configured **VS Code Dev Container** to ensure 
    - A local **Vaultwarden** server container (an open-source Bitwarden implementation) for safe local testing of vault APIs without touching your production Bitwarden account.
 4. VS Code will automatically install the recommended extensions (PlatformIO IDE, ESLint, Prettier) inside the container.
 5. All commands (e.g. `npm run build`, `pio run`) should be executed inside the VS Code integrated terminal *within* the container.
-6. **Demo Data:** If you are strictly working on the WebApp UI and don't want to authenticate with Vaultwarden, the PWA will automatically load the hardcoded `DEMO_VAULT_DATA` (located in `src/bitwarden.ts`) if no active session is found. You can also export an unencrypted `.json` vault from Bitwarden and use the **Import JSON** button on the login screen to rapidly load test data without authenticating.
-
+6. **Self-Signed SSL**: The container automatically generates self-signed certificates in `.devcontainer/ssl/` for Vaultwarden to ensure it is served over HTTPS (which is required by the WebCrypto API and Web Bluetooth).
+7. **Demo Data**: The container automatically runs a Python script (`generate-demo-vault.py`) at startup to generate a massive, realistic test vault at `.devcontainer/data/demo-vault.json`. You can import this into Bitwarden (Tools -> Import Data) to instantly populate your local test environment with 50+ dummy credentials across various folders.
 ---
 
 ## 1. Web Application (`/webapp`)
@@ -37,7 +37,7 @@ The frontend is completely client-side. The compiled HTML, CSS, and JS bundle is
 ### Key Technologies
 - **TypeScript** (`src/app.ts`, `src/bitwarden.ts`, `src/crypto.ts`)
 - **Webpack** (bundles everything into `app.js` and minifies assets)
-- **Node-Forge** (handles secure client-side encryption. We do not use the Web Crypto API because it is restricted on non-HTTPS origins, which applies to the ESP32's local IP address).
+- **WebCrypto API** (`window.crypto.subtle`) is used for all client-side encryption (AES-256-GCM, PBKDF2) to achieve massive performance gains, which requires the WebApp to be hosted on HTTPS.
 - **Web Bluetooth API** (handles pairing and secure communication with the device without requiring WiFi or network access).
 
 ### Client-Side Encryption Flow
@@ -144,3 +144,28 @@ services:
 2. Run `docker-compose up -d`.
 3. Configure your reverse proxy to route traffic to `http://<your-server-ip>:8080` and enforce HTTPS.
 4. Because the WebApp includes a `manifest.json` and Service Worker, it will act as an installable PWA when visited via the secure proxy URL!
+
+---
+
+## 4. Production Readiness & Deployment
+
+When moving from a local development environment to a production release, there are critical steps to harden the hardware and deploy the WebApp.
+
+### WebApp Production Deployment
+Since the ESP32 WebServer is removed to comply with HTTPS requirements, you must host the WebApp externally. The WebApp is entirely client-side and requires no backend server.
+1. **Build:** Run `npm run build` in the `/webapp` directory. This uses Webpack to bundle and aggressively minify the JS payload down to ~25KiB.
+2. **Host:** Take the contents of the `/dist` directory and host it on a static file provider such as **GitHub Pages**, **Vercel**, or **Netlify**.
+3. **HTTPS Enforcement:** The domain *must* use HTTPS. If deploying on your own VPS (e.g. via Docker Nginx), ensure you configure an SSL certificate (e.g., Let's Encrypt via Traefik or Certbot).
+
+### Firmware Production Hardening
+To prevent attackers from extracting the paired `hw_aes_key` or offline slots from the physical device, you must enable ESP32 Flash Encryption in Release mode.
+
+1. **Disable Serial Logging:**
+   - In `platformio.ini`, add `-D CORE_DEBUG_LEVEL=0` to `build_flags` and ensure you aren't leaking timing data or decrypted buffers over the Serial port.
+2. **Enable Release Flash Encryption:**
+   - **WARNING:** This will permanently blow eFuses on the ESP32-S3. You will not be able to flash plaintext firmware via UART or JTAG again.
+   - Open `platformio.ini`.
+   - Change `CONFIG_SECURE_FLASH_ENCRYPTION_MODE_DEVELOPMENT=y` to `CONFIG_SECURE_FLASH_ENCRYPTION_MODE_RELEASE=y`.
+3. **Compile and Flash:**
+   - Run `pio run -t upload`.
+   - The ESP32 will generate a hardware encryption key, store it in its write-only eFuses, and encrypt the entire flash memory. Even if an attacker desolders the flash chip, the data (including your Bitwarden bridge key and offline slots) remains completely secure.

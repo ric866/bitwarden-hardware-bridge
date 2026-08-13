@@ -35,17 +35,36 @@ function log(message: string, isError = false) {
     logOutput.appendChild(entry);
     logOutput.scrollTop = logOutput.scrollHeight;
   }
+  
+  if (isError) {
+    const logBtn = document.getElementById('log-toggle-btn');
+    if (logBtn && document.getElementById('log-overlay')?.style.display !== 'block') {
+      logBtn.classList.add('log-error-alert');
+    }
+  }
 }
 
-function updateBadge(status: 'disconnected' | 'connecting' | 'connected') {
+function updateBadge(status: 'disconnected' | 'connecting' | 'connected', deviceName?: string) {
   const btn = document.getElementById('header-connect-btn');
   const text = document.getElementById('header-connect-text');
+
   if (btn) {
     btn.classList.remove('hidden', 'disconnected', 'connecting', 'connected');
     btn.classList.add(status);
   }
   if (text) {
-    text.textContent = status === 'connecting' ? 'Connecting...' : (status === 'connected' ? 'Connected' : 'Disconnected');
+    text.textContent = status === 'connecting' ? 'Connecting...' : (status === 'connected' ? (deviceName || 'Connected') : 'Disconnected');
+  }
+}
+
+async function clearHardwarePayload() {
+  if (gattCharacteristic) {
+    try {
+      await gattCharacteristic.writeValueWithResponse(new Uint8Array([0xFF]).buffer);
+      log('Cleared hardware volatile payload.');
+    } catch (e: any) {
+      log(`Failed to clear payload: ${e.message}`, true);
+    }
   }
 }
 
@@ -61,7 +80,6 @@ let activeHardwareKey: Uint8Array | null = null;
 let isDeviceUnpaired = false;
 // Module-scoped provisioning state (avoids exposing secrets on window)
 let pendingProvisioningKey: string | null = null;
-let selectedNodeKey: string | null = null;
 
 function getActiveHardwareKey(): Uint8Array | null {
   return activeHardwareKey;
@@ -71,22 +89,29 @@ function saveHardwareKey(key: Uint8Array) {
   activeHardwareKey = key;
 }
 
-async function connectBLEDevice() {
+async function connectBLEDevice(retries: number = 2) {
   try {
-    log('Scanning for VaultNode devices...');
     updateBadge('connecting');
 
-    // Filter by our service UUID — only VaultNode devices appear in the browser chooser.
-    // Device name is intentionally not used; identity comes from the deviceId in NVS.
-    bluetoothDevice = await navigator.bluetooth.requestDevice({
-      filters: [{ services: [SERVICE_UUID] }]
-    });
-
-    log(`Device selected: ${bluetoothDevice.name || 'VaultNode'}`);
-    bluetoothDevice.addEventListener('gattserverdisconnected', onDisconnected);
+    if (!bluetoothDevice) {
+      log('Scanning for VaultNode devices...');
+      // Filter by our service UUID — only VaultNode devices appear in the browser chooser.
+      // Device name is intentionally not used; identity comes from the deviceId in NVS.
+      bluetoothDevice = await navigator.bluetooth.requestDevice({
+        filters: [{ services: [SERVICE_UUID] }]
+      });
+      log(`Device selected: ${bluetoothDevice.name || 'VaultNode'}`);
+      bluetoothDevice.addEventListener('gattserverdisconnected', onDisconnected);
+    } else {
+      if (bluetoothDevice.gatt?.connected) {
+        log(`Reusing active connection to: ${bluetoothDevice.name || 'VaultNode'}`);
+      } else {
+        log(`Reconnecting to: ${bluetoothDevice.name || 'VaultNode'}...`);
+      }
+    }
 
     log('Connecting to GATT Server...');
-    const gattServer = await bluetoothDevice.gatt?.connect();
+    const gattServer = bluetoothDevice.gatt?.connected ? bluetoothDevice.gatt : await bluetoothDevice.gatt?.connect();
     if (!gattServer) throw new Error('Failed to connect to GATT Server.');
 
     log(`Connected. Querying Service ${SERVICE_UUID}...`);
@@ -112,6 +137,8 @@ async function connectBLEDevice() {
     } catch (e) {
       isDeviceUnpaired = (statusView.getUint8(0) === 0x00);
     }
+    
+    let displayDeviceName = bluetoothDevice.name || 'VaultNode';
 
     if (isDeviceUnpaired) {
       log('Device is UNPAIRED. Generating provisioning entry...');
@@ -140,8 +167,8 @@ async function connectBLEDevice() {
             { name: 'hw_aes_key',       value: base64Key,                             type: 1 },
             { name: 'hw_device_id',     value: deviceId,                              type: 0 },
             { name: 'device_name',      value: bluetoothDevice.name || 'vaultnode',   type: 0 },
-            { name: 'wifi_ssid',        value: '',                                    type: 0 },
-            { name: 'wifi_password',    value: '',                                    type: 1 },
+            { name: 'vaultnode_url',    value: window.location.origin,                type: 0 },
+
             { name: 'pin_enabled',      value: 'true',                                type: 0 },
             { name: 'pin_v',            value: '-...',                                type: 1 },
             { name: 'pin_1',            value: '-..-',                                type: 1 },
@@ -155,6 +182,7 @@ async function connectBLEDevice() {
       if (jsonOutput) jsonOutput.value = JSON.stringify(bwJson, null, 2);
       localStorage.setItem('hw_device_id_pending', deviceId);
       if (dialog) dialog.showModal();
+      return; // Halt connection flow; wait for user to interact with the dialog.
 
     } else {
       log('Device is PAIRED. Matching vault entry by device ID...');
@@ -168,6 +196,9 @@ async function connectBLEDevice() {
         );
         if (match) {
           matchedItem = match;
+          const configName = match.customFields?.find(cf => cf.name === 'device_name')?.value;
+          if (configName) displayDeviceName = configName;
+          
           keyVal = match.customFields?.find(cf => cf.name === 'hw_aes_key')?.value || null;
           if (!keyVal) keyVal = await decryptPassword(match);
           log(`Matched vault entry: "${match.name}"`);
@@ -176,17 +207,17 @@ async function connectBLEDevice() {
         }
       }
 
-      // Fallback: if user pre-selected a node in the picker
-      if (!keyVal) keyVal = selectedNodeKey;
+      if (!keyVal) {
+        throw new Error('No key available — authenticate with your vault first, or re-provision this device.');
+      }
 
-      if (keyVal) {
-        try {
-          const binaryString = atob(keyVal);
-          const keyBytes = new Uint8Array(32);
-          for (let i = 0; i < 32; i++) keyBytes[i] = binaryString.charCodeAt(i);
-          saveHardwareKey(keyBytes);
-          if (statusDeviceId) localStorage.setItem('hw_device_id', statusDeviceId);
-          log('Hardware key loaded. Session authenticated.');
+      try {
+        const binaryString = atob(keyVal);
+        const keyBytes = new Uint8Array(32);
+        for (let i = 0; i < 32; i++) keyBytes[i] = binaryString.charCodeAt(i);
+        saveHardwareKey(keyBytes);
+        if (statusDeviceId) localStorage.setItem('hw_device_id', statusDeviceId);
+        log('Hardware key loaded. Session authenticated.');
 
           // Config sync over BLE if matched item is present
           if (matchedItem) {
@@ -224,11 +255,8 @@ async function connectBLEDevice() {
             }
           }
 
-        } catch (e: any) {
-          log(`Key error: ${e.message}`, true);
-        }
-      } else {
-        log('No key available — authenticate with your vault first, or re-provision this device.', true);
+      } catch (e: any) {
+        throw new Error(`Key error: ${e.message}`);
       }
     }
 
@@ -236,14 +264,19 @@ async function connectBLEDevice() {
     gattCharacteristic = await service.getCharacteristic(CHARACTERISTIC_UUID);
 
     log('BLE GATT Channel Ready!');
-    updateBadge('connected');
+    updateBadge('connected', displayDeviceName);
     updateSendButtonState();
 
   } catch (error: any) {
+    if (retries > 0 && bluetoothDevice) {
+      log(`BLE drop detected during handshake. Auto-retrying... (${retries} left)`, true);
+      setTimeout(() => connectBLEDevice(retries - 1), 1500);
+      return;
+    }
+    
     log(`Connection Error: ${error.message}`, true);
     updateBadge('disconnected');
     gattCharacteristic = null;
-
   }
 }
 
@@ -254,17 +287,26 @@ function onDisconnected() {
   updateSendButtonState();
 }
 
-function renderVaultTree(data: VaultData) {
+function renderVaultTree(data: VaultData, query: string = '') {
   currentVaultData = data;
   const treeContainer = document.getElementById('vault-tree');
   if (!treeContainer) return;
 
   treeContainer.innerHTML = '';
 
-  const rootItems = data.items.filter(i => !i.folderId);
+  const lowerQuery = query.toLowerCase();
+  const filterItem = (item: BitwardenVaultItem) => {
+    if (!lowerQuery) return true;
+    return (item.name && item.name.toLowerCase().includes(lowerQuery)) ||
+           (item.username && item.username.toLowerCase().includes(lowerQuery)) ||
+           (item.uri && item.uri.toLowerCase().includes(lowerQuery));
+  };
+
+  const filteredItems = data.items.filter(filterItem);
+  const rootItems = filteredItems.filter(i => !i.folderId);
   const groupedItems = new Map<string, BitwardenVaultItem[]>();
   
-  data.items.forEach(i => {
+  filteredItems.forEach(i => {
     if (i.folderId) {
       if (!groupedItems.has(i.folderId)) groupedItems.set(i.folderId, []);
       groupedItems.get(i.folderId)!.push(i);
@@ -294,7 +336,8 @@ function renderVaultTree(data: VaultData) {
     
     const itemsDiv = document.createElement('div');
     itemsDiv.className = 'tree-items';
-    itemsDiv.style.display = 'none'; // Collapsed by default
+    // If there is a search query and items exist in this folder, expand it by default
+    itemsDiv.style.display = query ? 'block' : 'none';
     
     folderItems.forEach(item => {
       itemsDiv.appendChild(createItemNode(item));
@@ -319,7 +362,8 @@ function renderVaultTree(data: VaultData) {
     
     const itemsDiv = document.createElement('div');
     itemsDiv.className = 'tree-items';
-    itemsDiv.style.display = 'none'; // Collapsed by default
+    itemsDiv.style.display = query ? 'block' : 'none';
+
     
     rootItems.forEach(item => {
       itemsDiv.appendChild(createItemNode(item));
@@ -412,6 +456,7 @@ function updateSequenceUI() {
       else if (step === 'enter') previewStr += ' [ENTER] ';
       else if (step === 'space') previewStr += ' [SPACE] ';
       else if (step.startsWith('custom:')) previewStr += step.substring(7);
+      else if (step.startsWith('delay:')) previewStr += ` [DELAY ${step.substring(6)}ms] `;
     });
     payloadPreview.value = previewStr;
   }
@@ -501,7 +546,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   const importJsonBtn = document.getElementById('import-json-btn');
   const resetVaultBtn = document.getElementById('reset-vault-btn');
   const jsonFileInput = document.getElementById('json-file-input') as HTMLInputElement;
+  const vaultSearchInput = document.getElementById('vault-search') as HTMLInputElement;
 
+  if (vaultSearchInput) {
+    vaultSearchInput.addEventListener('input', (e) => {
+      const target = e.target as HTMLInputElement;
+      if (currentVaultData) {
+        renderVaultTree(currentVaultData, target.value);
+      }
+    });
+  }
   // Initial Vault Loading
   currentVaultData = await loadVaultItems();
   const hasItems = currentVaultData.items.length > 0;
@@ -579,7 +633,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       
       document.getElementById('auth-view')?.classList.add('hidden');
       document.getElementById('explorer-view')?.classList.remove('hidden');
-      document.getElementById('header-refresh-btn')?.classList.remove('hidden');
+      document.getElementById('header-lock-btn')?.classList.remove('hidden');
+      document.getElementById('header-logout-btn')?.classList.remove('hidden');
       document.getElementById('header-connect-btn')?.classList.remove('hidden');
       
       renderVaultTree(data);
@@ -624,7 +679,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (logOverlay) {
       if (logOverlay.style.display === 'none') {
         logOverlay.style.display = 'block';
-        if (logBtn) logBtn.classList.add('active');
+        if (logBtn) {
+          logBtn.classList.add('active');
+          logBtn.classList.remove('log-error-alert'); // Clear error flash when viewed
+        }
       } else {
         logOverlay.style.display = 'none';
         if (logBtn) logBtn.classList.remove('active');
@@ -634,18 +692,20 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Lock Vault — wipes session key, keeps cached vault data, shows auth screen
   // BLE connection is intentionally kept alive so re-auth is seamless
-  document.getElementById('lock-btn')?.addEventListener('click', () => {
+  document.getElementById('header-lock-btn')?.addEventListener('click', () => {
     sessionStorage.removeItem('bw_session_key');
     sessionStorage.removeItem('bw_lock_timeout');
+    clearHardwarePayload(); // Wipe volatile credentials on lock
     log('Vault locked. BLE connection maintained.');
     document.getElementById('explorer-view')?.classList.add('hidden');
     document.getElementById('auth-view')?.classList.remove('hidden');
-    document.getElementById('header-refresh-btn')?.classList.add('hidden');
+    document.getElementById('header-lock-btn')?.classList.add('hidden');
+    document.getElementById('header-logout-btn')?.classList.add('hidden');
     document.getElementById('header-connect-btn')?.classList.add('hidden');
   });
 
   // Log Out — wipes session key AND all cached vault data, full reload
-  document.getElementById('logout-btn')?.addEventListener('click', () => {
+  document.getElementById('header-logout-btn')?.addEventListener('click', () => {
     sessionStorage.removeItem('bw_session_key');
     sessionStorage.removeItem('bw_lock_timeout');
     localStorage.removeItem('bitwardenVaultData');
@@ -704,22 +764,17 @@ document.addEventListener('DOMContentLoaded', async () => {
           const safeText = text.replace(/:/g, ' '); 
           addToSequence('custom:' + safeText);
         }
+      } else if (action === 'delay') {
+        const ms = prompt('Enter delay in milliseconds (e.g. 500):', '500');
+        if (ms && !isNaN(Number(ms))) {
+          addToSequence('delay:' + parseInt(ms, 10));
+        }
       } else if (action) {
         addToSequence(action);
       }
     });
   });
 
-  // Refresh / Sync Button
-  document.getElementById('header-refresh-btn')?.addEventListener('click', () => {
-    const authView = document.getElementById('auth-view');
-    const explorerView = document.getElementById('explorer-view');
-    if (authView && explorerView) {
-      explorerView.classList.add('hidden');
-      authView.classList.remove('hidden');
-      log('Switching to sync view to refresh vault/unlock.');
-    }
-  });
 
   // Auto-lock based on PAGE visibility/focus, not system-wide mouse/keyboard activity.
   // The timer starts when the page is hidden or loses focus, and resets when the user returns.
@@ -729,10 +784,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!sessionStorage.getItem('bw_session_key')) return; // Already locked
     sessionStorage.removeItem('bw_session_key');
     sessionStorage.removeItem('bw_lock_timeout');
+    clearHardwarePayload(); // Wipe volatile credentials on lock
     log('Vault auto-locked due to inactivity.');
     document.getElementById('explorer-view')?.classList.add('hidden');
     document.getElementById('auth-view')?.classList.remove('hidden');
-    document.getElementById('header-refresh-btn')?.classList.add('hidden');
+    document.getElementById('header-lock-btn')?.classList.add('hidden');
+    document.getElementById('header-logout-btn')?.classList.add('hidden');
     document.getElementById('header-connect-btn')?.classList.add('hidden');
   }
 
@@ -762,7 +819,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const copyJsonBtn = document.getElementById('copy-json-btn');
   const cancelProvBtn = document.getElementById('cancel-prov-btn');
-  const verifyProvBtn = document.getElementById('verify-prov-btn');
+  const verifyProvBtn = document.getElementById('verify-prov-btn') as HTMLButtonElement;
 
   copyJsonBtn?.addEventListener('click', () => {
     const jsonOutput = document.getElementById('prov-json-output') as HTMLTextAreaElement;
@@ -782,122 +839,129 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   verifyProvBtn?.addEventListener('click', async () => {
     const dialog = document.getElementById('provisioning-dialog') as HTMLDialogElement;
+    const verifySection = document.getElementById('prov-verify-section');
+    const verifyPasswordInput = document.getElementById('prov-verify-password') as HTMLInputElement;
+    const verifyError = document.getElementById('prov-verify-error');
+    
+    // Step 1: Unhide the verification section
+    if (verifySection && verifySection.style.display === 'none') {
+      verifySection.style.display = 'flex';
+      verifyProvBtn.textContent = 'Sync & Pair';
+      return;
+    }
+
     const base64Key = pendingProvisioningKey;
     if (!base64Key) return;
     
-    let keyBytes: Uint8Array;
+    // Step 2: Validate password and fetch vault to confirm entry exists
+    const masterPassword = verifyPasswordInput?.value;
+    if (!masterPassword) {
+      if (verifyError) {
+        verifyError.textContent = 'Please enter your master password.';
+        verifyError.style.display = 'block';
+      }
+      return;
+    }
+    
+    if (verifyProvBtn) {
+      verifyProvBtn.textContent = 'Syncing...';
+      verifyProvBtn.disabled = true;
+    }
+    
     try {
+      const serverUrl = localStorage.getItem('bw-server-url') || '';
+      const email = localStorage.getItem('bw-email') || '';
+      
+      const newVault = await syncBitwardenVaultApi(serverUrl, email, masterPassword, undefined, (msg) => {
+        if (verifyError) {
+          verifyError.style.color = 'var(--text-muted)';
+          verifyError.textContent = msg;
+          verifyError.style.display = 'block';
+        }
+      });
+      
+      // Check if the device ID we generated is actually in this vault
+      const storedDeviceId = localStorage.getItem('hw_device_id_pending') || '';
+      const match = newVault.items.find(i =>
+        i.customFields?.some(cf => cf.name === 'hw_device_id' && cf.value === storedDeviceId)
+      );
+      
+      if (!match) {
+        throw new Error('Entry not found! Did you save the JSON in Bitwarden?');
+      }
+      
+      // We found it! The user successfully saved it in Bitwarden. Let's finish pairing!
+      if (verifyError) {
+        verifyError.style.color = 'var(--text-muted)';
+        verifyError.textContent = 'Entry verified! Pairing to hardware...';
+      }
+      
+      let keyBytes: Uint8Array;
       const binaryString = atob(base64Key);
       if (binaryString.length !== 32) throw new Error('Invalid key length');
       keyBytes = new Uint8Array(32);
       for (let i = 0; i < 32; i++) {
         keyBytes[i] = binaryString.charCodeAt(i);
       }
-    } catch (err: any) {
-      log(`Invalid Key format: ${err.message}`, true);
-      return;
-    }
 
-    if (isDeviceUnpaired && pairingCharRef) {
-      log('Writing key + device ID to ESP32 to pair...');
-      // Build 68-byte payload: [32-byte AES key][36-byte ASCII device_id UUID]
-      const storedDeviceId = localStorage.getItem('hw_device_id_pending') || '';
-      const deviceIdBytes = new TextEncoder().encode(storedDeviceId.padEnd(36, '\0').substring(0, 36));
-      const pairPayload = new Uint8Array(68);
-      pairPayload.set(keyBytes, 0);
-      pairPayload.set(deviceIdBytes, 32);
-      await pairingCharRef.writeValueWithResponse(pairPayload.buffer as ArrayBuffer);
-      log('Pairing Complete! Device is now paired with device ID.');
-      isDeviceUnpaired = false;
-    }
+      if (isDeviceUnpaired && pairingCharRef) {
+        if (!bluetoothDevice?.gatt?.connected) {
+           log('BLE disconnected while waiting. Reconnecting...');
+           const gattServer = await bluetoothDevice!.gatt!.connect();
+           const service = await gattServer.getPrimaryService(SERVICE_UUID);
+           pairingCharRef = await service.getCharacteristic(PAIRING_CHAR_UUID);
+        }
+        
+        log('Writing key + device ID to ESP32 to pair...');
+        const deviceIdBytes = new TextEncoder().encode(storedDeviceId.padEnd(36, '\0').substring(0, 36));
+        const pairPayload = new Uint8Array(68);
+        pairPayload.set(keyBytes, 0);
+        pairPayload.set(deviceIdBytes, 32);
+        
+        await pairingCharRef.writeValueWithResponse(pairPayload.buffer as ArrayBuffer);
+        log('Pairing Complete! Device is now paired with device ID.');
+        isDeviceUnpaired = false;
+      }
 
-    log('Key authenticated for this session.');
-    saveHardwareKey(keyBytes);
-    pendingProvisioningKey = null;
-    
-    dialog?.close();
-  });
-
-  let selectedPickerNodeItem: BitwardenVaultItem | null = null;
-  
-  async function showNodePicker() {
-    const dialog = document.getElementById('node-picker-dialog') as HTMLDialogElement;
-    const nodeList = document.getElementById('node-list');
-    const connectBtn = document.getElementById('connect-ble-node-btn') as HTMLButtonElement;
-
-    if (!dialog || !nodeList) return;
-
-    nodeList.innerHTML = '';
-    selectedPickerNodeItem = null;
-    if (connectBtn) connectBtn.disabled = false; // Connect always available — matching is post-connect
-
-    const nodeItems = currentVaultData.items.filter(i =>
-      i.customFields?.some(cf => cf.name.toLowerCase() === 'vaultnode_target')
-    );
-
-    if (nodeItems.length === 0) {
-      nodeList.innerHTML = '<div style="padding: 15px; text-align: center; color: var(--text-hint);">No VaultNode entries found in vault. Authenticate first, or connect to pair a new device.</div>';
-      if (connectBtn) connectBtn.textContent = 'Pair New Device';
-      dialog.showModal();
-      return;
-    }
-
-    // Single entry — skip the picker and go straight to BLE scan
-    if (nodeItems.length === 1) {
+      // Update local vault data immediately since we just fetched it!
+      currentVaultData = newVault;
+      saveVaultItems(newVault);
+      renderVaultTree(newVault);
+      
+      saveHardwareKey(keyBytes);
+      localStorage.setItem('hw_device_id', storedDeviceId);
+      pendingProvisioningKey = null;
+      dialog?.close();
+      
+      // Clean up UI for next time
+      verifySection!.style.display = 'none';
+      verifyProvBtn!.textContent = "I've added it";
+      verifyProvBtn!.disabled = false;
+      verifyPasswordInput.value = '';
+      verifyError!.style.display = 'none';
+      
+      log('Provisioning successful. Re-connecting with new identity...');
       connectBLEDevice();
-      return;
+
+    } catch (error: any) {
+      if (verifyError) {
+        verifyError.style.color = 'var(--danger)';
+        verifyError.textContent = error.message;
+        verifyError.style.display = 'block';
+      }
+      if (verifyProvBtn) {
+        verifyProvBtn.textContent = 'Sync & Pair';
+        verifyProvBtn.disabled = false;
+      }
     }
-
-    // Multiple entries — show picker so user knows which physical device to select
-    const storedDeviceId = localStorage.getItem('hw_device_id');
-    nodeItems.forEach(item => {
-      const itemDeviceId = item.customFields?.find(cf => cf.name === 'hw_device_id')?.value || '';
-      const itemDeviceName = item.customFields?.find(cf => cf.name === 'device_name')?.value || item.name;
-      const isLastKnown = storedDeviceId && itemDeviceId === storedDeviceId;
-
-      const div = document.createElement('div');
-      div.className = 'node-item';
-      div.style.cssText = 'padding: 10px; border-radius: 6px; border: 1px solid var(--card-border); cursor: pointer; transition: background 0.2s;';
-      div.innerHTML = `<strong>${item.name}</strong>${isLastKnown ? ' <span style="color:var(--accent-color);font-size:0.75rem;">● last connected</span>' : ''}<br><small style="color: var(--text-hint);">BT name: ${itemDeviceName}${itemDeviceId ? ' · ' + itemDeviceId.substring(0, 8) + '…' : ''}</small>`;
-
-      div.addEventListener('click', () => {
-        document.querySelectorAll('.node-item').forEach(el => (el as HTMLElement).style.background = 'transparent');
-        div.style.background = 'rgba(255,255,255,0.1)';
-        selectedPickerNodeItem = item;
-      });
-
-      nodeList.appendChild(div);
-    });
-
-    dialog.showModal();
-  }
+  });
 
   document.getElementById('header-connect-btn')?.addEventListener('click', () => {
-    if (currentVaultData.items.filter(i => i.customFields?.some(cf => cf.name === 'vaultnode_target')).length > 1)
-      showNodePicker();
-    else
-      connectBLEDevice();
-  });
-
-  document.getElementById('close-picker-btn')?.addEventListener('click', () => {
-    (document.getElementById('node-picker-dialog') as HTMLDialogElement)?.close();
-  });
-
-  document.getElementById('pair-new-btn')?.addEventListener('click', () => {
-    (document.getElementById('node-picker-dialog') as HTMLDialogElement)?.close();
-    connectBLEDevice();
-  });
-
-  document.getElementById('connect-ble-node-btn')?.addEventListener('click', () => {
-    (document.getElementById('node-picker-dialog') as HTMLDialogElement)?.close();
     connectBLEDevice();
   });
 
   connectBtn?.addEventListener('click', () => {
-    if (currentVaultData.items.filter(i => i.customFields?.some(cf => cf.name === 'vaultnode_target')).length > 1)
-      showNodePicker();
-    else
-      connectBLEDevice();
+    connectBLEDevice();
   });
   
   sendBtn?.addEventListener('click', () => sendEncryptedBitwardenPayload(0, 'send-btn'));

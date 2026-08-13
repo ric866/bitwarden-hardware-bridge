@@ -15,6 +15,21 @@ void typeDecryptedPayload(const char* plaintext, size_t len) {
 
   for (size_t i = 0; i < len; i++) {
     char c = plaintext[i];
+    
+    // Intercept inline delay commands (e.g. \x1F500\x1F = delay 500ms)
+    if (c == '\x1F') {
+      i++;
+      String delayStr = "";
+      while (i < len && plaintext[i] != '\x1F') {
+        delayStr += plaintext[i];
+        i++;
+      }
+      if (delayStr.length() > 0) {
+        long ms = delayStr.toInt();
+        if (ms > 0) delay(ms);
+      }
+      continue;
+    }
 
     // Dynamic character substitution if keymap pairs exist
     if (mapLen >= 2) {
@@ -26,11 +41,28 @@ void typeDecryptedPayload(const char* plaintext, size_t len) {
       }
     }
 
-    Keyboard.write(c);
+    if (c == '\t') {
+      Keyboard.press(KEY_TAB);
+      delay(15);
+      Keyboard.release(KEY_TAB);
+    } else if (c == '\n') {
+      Keyboard.press(KEY_RETURN);
+      delay(15);
+      Keyboard.release(KEY_RETURN);
+    } else {
+      Keyboard.write(c);
+    }
+
+    // Slight delay to prevent USB host from dropping keystrokes (especially on re-types)
+    delay(10);
     
-    // Add a slight delay after special keys to allow the OS to process them
+    // Add an additional delay after special keys to allow the OS to process them (focus shifting takes time)
     if (c == '\n' || c == '\t') {
-      delay(50);
+      delay(250);
     }
   }
+}
+
+void typeString(const String& str) {
+  Keyboard.print(str);
 }

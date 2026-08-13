@@ -11,6 +11,8 @@
 #define BLE_CHAR_TYPE_UUID      "5c1b9a0d-b5be-4a40-8c0a-000000000003"
 #define BLE_CHAR_CONFIG_UUID    "5c1b9a0d-b5be-4a40-8c0a-000000000004"
 
+bool deviceConnected = false;
+
 bool applyConfig(const String& body) {
     bool rebootNeeded = false;
 
@@ -54,30 +56,7 @@ bool applyConfig(const String& body) {
       preferences.putString("pin_2", body.substring(p2_start, p2_end));
     }
     
-    int wifi_s_start = body.indexOf("\"wifi_ssid\":\"");
-    if (wifi_s_start != -1) {
-      wifi_s_start += 13;
-      int wifi_s_end = body.indexOf("\"", wifi_s_start);
-      String ssid = body.substring(wifi_s_start, wifi_s_end);
-      String old_ssid = preferences.getString("wifi_ssid", "");
-      if (ssid != old_ssid) rebootNeeded = true;
-      if (ssid.length() > 0) {
-        preferences.putString("wifi_ssid", ssid);
-      } else {
-        preferences.remove("wifi_ssid"); // clear to force AP mode
-        preferences.remove("wifi_pass");
-      }
-    }
-    
-    int wifi_p_start = body.indexOf("\"wifi_password\":\"");
-    if (wifi_p_start != -1) {
-      wifi_p_start += 17;
-      int wifi_p_end = body.indexOf("\"", wifi_p_start);
-      String pass = body.substring(wifi_p_start, wifi_p_end);
-      String old_pass = preferences.getString("wifi_pass", "");
-      if (pass != old_pass) rebootNeeded = true;
-      preferences.putString("wifi_pass", pass);
-    }
+
 
     int rt_start = body.indexOf("\"retype_timeout\":\"");
     if (rt_start == -1) rt_start = body.indexOf("\"retype_timeout\":");
@@ -97,6 +76,13 @@ bool applyConfig(const String& body) {
       km_start += 10;
       int km_end = body.indexOf("\"", km_start);
       preferences.putString("keymap", body.substring(km_start, km_end));
+    }
+    
+    int url_start = body.indexOf("\"vaultnode_url\":\"");
+    if (url_start != -1) {
+      url_start += 17;
+      int url_end = body.indexOf("\"", url_start);
+      preferences.putString("vaultnode_url", body.substring(url_start, url_end));
     }
     
     return rebootNeeded;
@@ -196,6 +182,18 @@ class BleTypeCallbacks: public NimBLECharacteristicCallbacks {
         
         std::string value = pChar->getValue();
         size_t len = value.length();
+        
+        if (len == 1 && value[0] == (char)0xFF) {
+            // WebApp triggered a lock/clear command
+            volatileCipherLen = 0;
+            if ((currentState == STATE_PENDING_TX || currentState == STATE_READY_TO_FIRE) && selectedSlot == 0) {
+                currentState = STATE_IDLE;
+            }
+            setIdleLED();
+            Serial.println("[BLE] Volatile payload cleared via Lock command.");
+            return;
+        }
+
         if (len < 29 || len > 513) return;
 
         uint8_t slot = value[0];
@@ -225,9 +223,18 @@ class BleTypeCallbacks: public NimBLECharacteristicCallbacks {
 class BleServerCallbacks : public NimBLEServerCallbacks {
     void onConnect(NimBLEServer* pServer) {
         Serial.println("[BLE] Client Connected");
+        deviceConnected = true;
     }
     void onDisconnect(NimBLEServer* pServer) {
         Serial.println("[BLE] Client Disconnected. Restarting advertising...");
+        deviceConnected = false;
+        
+        // Auto-wipe volatile credentials when physical connection drops
+        volatileCipherLen = 0;
+        if ((currentState == STATE_PENDING_TX || currentState == STATE_READY_TO_FIRE) && selectedSlot == 0) {
+            currentState = STATE_IDLE;
+        }
+        
         NimBLEDevice::startAdvertising();
     }
 };

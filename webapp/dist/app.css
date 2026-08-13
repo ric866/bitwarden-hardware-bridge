@@ -615,3 +615,13 @@ input::placeholder {
 .console-output .log-err {
   color: var(--danger);
 }
+
+@keyframes flash-red {
+  0% { background-color: transparent; }
+  50% { background-color: rgba(239, 68, 68, 0.5); }
+  100% { background-color: transparent; }
+}
+
+.log-error-alert {
+  animation: flash-red 1s infinite;
+}
