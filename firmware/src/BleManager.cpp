@@ -26,7 +26,11 @@ bool applyConfig(const String& body) {
     if (dn_start != -1) {
       dn_start += 15;
       int dn_end = body.indexOf("\"", dn_start);
-      preferences.putString("device_name", body.substring(dn_start, dn_end));
+      String newName = body.substring(dn_start, dn_end);
+      String oldName = preferences.getString("device_name", "vaultnode");
+      // Name change requires reboot so BLE advertising + mDNS hostname both update
+      if (newName.length() > 0 && newName != oldName) rebootNeeded = true;
+      preferences.putString("device_name", newName);
     }
     
     int v_start = body.indexOf("\"pin_v\":\"");
