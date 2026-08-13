@@ -47,26 +47,40 @@ void setLED(uint8_t r, uint8_t g, uint8_t b)
 void setIdleLED()
 {
   if (currentState == STATE_UNPAIRED)
-  {
-    setLED(0, 50, 50); // Cyan pulse – unpaired
-  }
+    setLED(0, 50, 50);       // Cyan – unpaired
   else if (currentState == STATE_IDLE)
-  {
-    setLED(5, 5, 5); // Dim white – idle
-  }
+    setLED(5, 5, 5);         // Dim white – idle
   else if (currentState == STATE_PENDING_TX)
-  {
-    setLED(60, 25, 0); // Amber – payload waiting
-  }
+    setLED(60, 25, 0);       // Amber – payload waiting
   else if (currentState == STATE_READY_TO_FIRE)
   {
-    if (selectedSlot == 0)
-      setLED(0, 60, 0); // Green  – volatile READY
-    else if (selectedSlot == 1)
-      setLED(0, 20, 60); // Blue   – slot 1 READY
-    else if (selectedSlot == 2)
-      setLED(40, 0, 60); // Purple – slot 2 READY
+    if      (selectedSlot == 0) setLED(0, 60, 0);   // Green  – slot 0
+    else if (selectedSlot == 1) setLED(0, 20, 60);  // Blue   – slot 1
+    else if (selectedSlot == 2) setLED(40, 0, 60);  // Purple – slot 2
   }
+}
+
+// Scales the current state's idle colour to full brightness (hue preserved).
+// Used for the press-acknowledgement flash. Factory reset uses its own colours.
+void setPressLED()
+{
+  uint8_t r = 0, g = 0, b = 0;
+  if      (currentState == STATE_UNPAIRED)     { r=0;  g=50; b=50; }
+  else if (currentState == STATE_IDLE)         { r=5;  g=5;  b=5;  }
+  else if (currentState == STATE_PENDING_TX)   { r=60; g=25; b=0;  }
+  else if (currentState == STATE_ENTERING_PIN) { r=60; g=0;  b=60; }
+  else if (currentState == STATE_READY_TO_FIRE)
+  {
+    if      (selectedSlot == 0) { r=0;  g=60; b=0;  }
+    else if (selectedSlot == 1) { r=0;  g=20; b=60; }
+    else if (selectedSlot == 2) { r=40; g=0;  b=60; }
+  }
+  uint8_t maxVal = max(r, max(g, b));
+  if (maxVal == 0) { setLED(255, 255, 255); return; } // safety fallback
+  // Integer-safe proportional scale: each channel → (channel * 255) / maxVal
+  setLED((uint16_t)r * 255 / maxVal,
+         (uint16_t)g * 255 / maxVal,
+         (uint16_t)b * 255 / maxVal);
 }
 
 void setup()
@@ -147,7 +161,7 @@ String currentPin = "";
 unsigned long lastPinInputTime = 0;
 int clickCount = 0;
 unsigned long lastClickTime = 0;
-bool wipeTriggered = false;
+// wipeTriggered removed — was declared but never set true; ESP.restart() makes it moot.
 
 void executeSlot(int slot)
 {
@@ -197,12 +211,12 @@ void loop()
     {
       isBtnPressed = true;
       btnPressStart = millis();
-      // Brief dim-white flash on press to acknowledge physical input
-      setLED(15, 15, 15);
+      // Acknowledge press: full-brightness version of current state colour
+      setPressLED();
       delay(25);
       setIdleLED();
     }
-    else if (!wipeTriggered)
+    else
     {
       unsigned long held = millis() - btnPressStart;
       if (held >= 10000 && bootLow)
@@ -315,7 +329,6 @@ void loop()
           }
         }
       }
-      wipeTriggered = false;
     }
   }
 
