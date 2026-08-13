@@ -38,10 +38,14 @@ function log(message: string, isError = false) {
 }
 
 function updateBadge(status: 'disconnected' | 'connecting' | 'connected') {
-  const badge = document.getElementById('status-badge');
-  if (badge) {
-    badge.className = `badge ${status}`;
-    badge.textContent = status.toUpperCase();
+  const btn = document.getElementById('header-connect-btn');
+  const text = document.getElementById('header-connect-text');
+  if (btn) {
+    btn.classList.remove('hidden', 'disconnected', 'connecting', 'connected');
+    btn.classList.add(status);
+  }
+  if (text) {
+    text.textContent = status === 'connecting' ? 'Connecting...' : (status === 'connected' ? 'Connected' : 'Disconnected');
   }
 }
 
@@ -141,7 +145,9 @@ async function connectBLEDevice() {
             { name: 'pin_enabled',      value: 'true',                                type: 0 },
             { name: 'pin_v',            value: '-...',                                type: 1 },
             { name: 'pin_1',            value: '-..-',                                type: 1 },
-            { name: 'pin_2',            value: '--..',                                type: 1 }
+            { name: 'pin_2',            value: '--..',                                type: 1 },
+            { name: 'retype_timeout',   value: '10',                                  type: 0 },
+            { name: 'map_=',            value: '=',                                   type: 0 }
           ]
         }]
       };
@@ -155,11 +161,13 @@ async function connectBLEDevice() {
 
       // Auto-match vault entry by deviceId — no pre-selection required
       let keyVal: string | null = null;
+      let matchedItem: BitwardenVaultItem | null = null;
       if (statusDeviceId) {
         const match = currentVaultData.items.find(i =>
           i.customFields?.some(cf => cf.name === 'hw_device_id' && cf.value === statusDeviceId)
         );
         if (match) {
+          matchedItem = match;
           keyVal = match.customFields?.find(cf => cf.name === 'hw_aes_key')?.value || null;
           if (!keyVal) keyVal = await decryptPassword(match);
           log(`Matched vault entry: "${match.name}"`);
@@ -179,6 +187,43 @@ async function connectBLEDevice() {
           saveHardwareKey(keyBytes);
           if (statusDeviceId) localStorage.setItem('hw_device_id', statusDeviceId);
           log('Hardware key loaded. Session authenticated.');
+
+          // Config sync over BLE if matched item is present
+          if (matchedItem) {
+            try {
+              const configObj: Record<string, any> = {};
+              let keymapPairs = '';
+
+              matchedItem.customFields?.forEach(cf => {
+                if (cf.name.startsWith('map_') && cf.name.length > 4 && cf.value) {
+                  const srcChar = cf.name.substring(4);
+                  keymapPairs += srcChar[0] + cf.value[0];
+                } else if (cf.name !== 'hw_aes_key' && cf.name !== 'hw_device_id' && cf.name !== 'vaultnode_target') {
+                  if (cf.name === 'pin_enabled') {
+                    configObj[cf.name] = (cf.value === 'true' || cf.value === '1');
+                  } else {
+                    configObj[cf.name] = cf.value;
+                  }
+                }
+              });
+
+              if (keymapPairs.length > 0) {
+                configObj['keymap'] = keymapPairs;
+              }
+
+              if (Object.keys(configObj).length > 0) {
+                log('Syncing vault configuration to device over BLE...');
+                const configChar = await service.getCharacteristic(CONFIG_CHAR_UUID);
+                const configJsonStr = JSON.stringify(configObj);
+                const encryptedConfig = await encryptPayload(configJsonStr, keyBytes);
+                await configChar.writeValueWithResponse(encryptedConfig.buffer as ArrayBuffer);
+                log('Device configuration successfully synced.');
+              }
+            } catch (cfgErr: any) {
+              log(`Config sync notice: ${cfgErr.message}`, true);
+            }
+          }
+
         } catch (e: any) {
           log(`Key error: ${e.message}`, true);
         }

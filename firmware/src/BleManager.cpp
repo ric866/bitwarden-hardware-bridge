@@ -78,6 +78,26 @@ bool applyConfig(const String& body) {
       if (pass != old_pass) rebootNeeded = true;
       preferences.putString("wifi_pass", pass);
     }
+
+    int rt_start = body.indexOf("\"retype_timeout\":\"");
+    if (rt_start == -1) rt_start = body.indexOf("\"retype_timeout\":");
+    if (rt_start != -1) {
+      int val_start = body.indexOf(":", rt_start) + 1;
+      while (val_start < (int)body.length() && (body[val_start] == ' ' || body[val_start] == '"')) val_start++;
+      int val_end = val_start;
+      while (val_end < (int)body.length() && body[val_end] >= '0' && body[val_end] <= '9') val_end++;
+      if (val_end > val_start) {
+        uint32_t sec = body.substring(val_start, val_end).toInt();
+        preferences.putUInt("retype_timeout", sec);
+      }
+    }
+
+    int km_start = body.indexOf("\"keymap\":\"");
+    if (km_start != -1) {
+      km_start += 10;
+      int km_end = body.indexOf("\"", km_start);
+      preferences.putString("keymap", body.substring(km_start, km_end));
+    }
     
     return rebootNeeded;
 }
@@ -105,11 +125,13 @@ class BleConfigCallbacks: public NimBLECharacteristicCallbacks {
             bool requiresReboot = applyConfig(decrypted);
             Serial.println("[BLE] Config decrypted and applied via BLE");
             
-            // Refresh cached PIN config so changes take effect immediately
+            // Refresh cached PIN & device config so changes take effect immediately
             cachedPinEnabled = preferences.getBool("pin_enabled", true);
             cachedPinV  = preferences.getString("pin_v",  "-...");
             cachedPin1  = preferences.getString("pin_1",  "-..-");
             cachedPin2  = preferences.getString("pin_2",  "--..");
+            cachedKeymap = preferences.getString("keymap", "");
+            cachedRetypeTimeout = preferences.getUInt("retype_timeout", 10) * 1000;
 
             // If PIN was just disabled, flush any in-progress PIN entry so the
             // state machine doesn't get stuck in STATE_ENTERING_PIN

@@ -16,11 +16,14 @@ bool pendingReboot = false;
 unsigned long pendingRebootTime = 0;
 int selectedSlot = -1;
 
-// Cached PIN config — read once from NVS, refreshed after BLE config write
+// Cached PIN & device config — read once from NVS, refreshed after BLE config write
 bool cachedPinEnabled = true;
 String cachedPinV = "-...";
 String cachedPin1 = "-..-";
 String cachedPin2 = "--..";
+String cachedKeymap = "";
+uint32_t cachedRetypeTimeout = 10000;
+unsigned long lastTypeTime = 0;
 
 WebServer server(80);
 
@@ -146,11 +149,13 @@ void setup()
 
   setupBLE(deviceName);
 
-  // Cache PIN settings so loop() never hits NVS on every iteration
+  // Cache PIN & device config so loop() never hits NVS on every iteration
   cachedPinEnabled = preferences.getBool("pin_enabled", true);
   cachedPinV = preferences.getString("pin_v", "-...");
   cachedPin1 = preferences.getString("pin_1", "-..-");
   cachedPin2 = preferences.getString("pin_2", "--..");
+  cachedKeymap = preferences.getString("keymap", "");
+  cachedRetypeTimeout = preferences.getUInt("retype_timeout", 10) * 1000;
 
   setIdleLED();
 }
@@ -161,14 +166,12 @@ String currentPin = "";
 unsigned long lastPinInputTime = 0;
 int clickCount = 0;
 unsigned long lastClickTime = 0;
-// wipeTriggered removed — was declared but never set true; ESP.restart() makes it moot.
 
 void executeSlot(int slot)
 {
   if (slot == 0 && volatileCipherLen > 0)
   {
     decryptAndType(volatileCipher, volatileCipherLen);
-    volatileCipherLen = 0;
   }
   else if (slot == 1)
   {
@@ -257,13 +260,14 @@ void loop()
             if (selectedSlot == 0)
               volatileCipherLen = 0;
             currentState = (volatileCipherLen > 0) ? STATE_PENDING_TX : STATE_IDLE;
+            lastTypeTime = 0;
             setIdleLED();
           }
           else
           {
-            // Short press = fire
+            // Short press = fire (remains in READY_TO_FIRE for re-typing)
             executeSlot(selectedSlot);
-            currentState = (volatileCipherLen > 0) ? STATE_PENDING_TX : STATE_IDLE;
+            lastTypeTime = millis();
             setIdleLED();
           }
         }
@@ -284,18 +288,21 @@ void loop()
               selectedSlot = 0;
               currentState = STATE_READY_TO_FIRE;
               currentPin = "";
+              lastTypeTime = 0;
             }
             else if (currentPin == cachedPin1)
             {
               selectedSlot = 1;
               currentState = STATE_READY_TO_FIRE;
               currentPin = "";
+              lastTypeTime = 0;
             }
             else if (currentPin == cachedPin2)
             {
               selectedSlot = 2;
               currentState = STATE_READY_TO_FIRE;
               currentPin = "";
+              lastTypeTime = 0;
             }
             setIdleLED();
           }
@@ -325,6 +332,7 @@ void loop()
             // Long press shortcut: arm slot 0 directly without waiting for click timeout
             selectedSlot = 0;
             currentState = STATE_READY_TO_FIRE;
+            lastTypeTime = 0;
             setIdleLED();
           }
         }
@@ -339,16 +347,19 @@ void loop()
     {
       selectedSlot = 0;
       currentState = STATE_READY_TO_FIRE;
+      lastTypeTime = 0;
     }
     else if (clickCount == 2)
     {
       selectedSlot = 1;
       currentState = STATE_READY_TO_FIRE;
+      lastTypeTime = 0;
     }
     else if (clickCount >= 3)
     {
       selectedSlot = 2;
       currentState = STATE_READY_TO_FIRE;
+      lastTypeTime = 0;
     }
     clickCount = 0;
     setIdleLED();
@@ -366,6 +377,16 @@ void loop()
     delay(80);
     setLED(60, 0, 0);
     delay(150);
+    setIdleLED();
+  }
+
+  // Re-type timeout evaluation (armed slot returns to idle after timeout)
+  if (currentState == STATE_READY_TO_FIRE && lastTypeTime > 0 && millis() - lastTypeTime > cachedRetypeTimeout)
+  {
+    if (selectedSlot == 0)
+      volatileCipherLen = 0;
+    currentState = (volatileCipherLen > 0) ? STATE_PENDING_TX : STATE_IDLE;
+    lastTypeTime = 0;
     setIdleLED();
   }
 }

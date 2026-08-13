@@ -23,11 +23,14 @@ extern bool pendingReboot;
 extern unsigned long pendingRebootTime;
 extern int selectedSlot;
 
-// Cached PIN config (defined in main.cpp, refreshed after BLE config write)
+// Cached PIN & device config (defined in main.cpp, refreshed after BLE config write)
 extern bool cachedPinEnabled;
 extern String cachedPinV;
 extern String cachedPin1;
 extern String cachedPin2;
+extern String cachedKeymap;
+extern uint32_t cachedRetypeTimeout;
+extern unsigned long lastTypeTime;
 
 // In-progress PIN entry state (defined in main.cpp)
 extern String currentPin;

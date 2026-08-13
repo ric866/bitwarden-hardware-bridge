@@ -29,7 +29,7 @@ When you first plug in the hardware bridge, it needs to be paired to your Bitwar
 
 Your bridge is managed entirely through the newly imported Bitwarden vault item (default name: `bitwarden-bridge`).
 
-1. Edit the item in Bitwarden and modify the **Custom Fields** to configure the bridge:
+1. Edit the item in Bitwarden and modify the **Custom Fields** to configure the bridge (all custom fields except `hw_aes_key` and `hw_device_id` are completely optional):
    - `wifi_ssid`: Your home WiFi network name (optional, if you want the PWA accessible directly from the device's IP). Leave blank to disable WiFi and save power!
    - `wifi_password`: Your home WiFi network password.
    - `pin_enabled`: `true` or `false` (enables/disables the physical security PINs).
@@ -37,7 +37,9 @@ Your bridge is managed entirely through the newly imported Bitwarden vault item 
    - `pin_1`: The Morse-code PIN for Offline Slot 1 (e.g. `-..-`)
    - `pin_2`: The Morse-code PIN for Offline Slot 2 (e.g. `--..`)
    - `device_name`: The Bluetooth and mDNS name for the bridge.
-2. **Sync Configuration:** The next time you connect your bridge via BLE in the Web App, it will securely encrypt these custom fields and send them to the device. If you updated the WiFi credentials, the bridge will automatically apply them on next boot!
+   - `retype_timeout`: The duration in seconds (default `10`) that the bridge remains in the **READY TO FIRE** state after typing, allowing you to press again to re-type.
+   - `map_<char>`: Custom character replacements for non-US keyboard layouts (e.g. a custom field named `map_@` with value `"` and `map_"` with value `@` to adapt to UK layout differences).
+2. **Sync Configuration:** The next time you connect your bridge via BLE in the Web App, it will securely encrypt these custom fields and send them to the device. If you updated the WiFi credentials or device name, the bridge will automatically apply them on next boot!
 
 ## 2.5 Web App Vault Lock
 
@@ -59,16 +61,16 @@ The Web App stores your Bitwarden decryption key in the browser's **sessionStora
 
 You interact with the bridge using the large **Mechanical Key** (or the BOOT button, which functions identically).
 
-### The "READY TO FIRE" State
-Unlike previous versions, successfully entering a PIN (or selecting a slot) will not instantly type the password. Instead, it places the device into a **READY TO FIRE** state.
+### The "READY TO FIRE" State & Re-typing Window
+Unlike previous versions, successfully entering a PIN (or selecting a slot) will not instantly type the password and lock. Instead, it places the device into a **READY TO FIRE** state.
 In this state, the LED changes to a solid color representing the chosen slot:
 - **Solid Green:** Volatile RAM Payload (Slot 0)
 - **Solid Deep Blue:** Offline Slot 1
 - **Solid Purple:** Offline Slot 2
 
 Once in this state:
-- **Single Click:** Types out the credential string. The LED will turn **Teal** while keystrokes are being sent. (If it was the Volatile Payload, it wipes it from memory immediately.)
-- **Hold (Long Press):** Cancels the operation, clears the payload from Volatile memory if applicable, and returns to Idle.
+- **Single Click:** Types out the credential string. The LED will turn **Teal** while keystrokes are being sent. After typing, the LED returns to the solid slot colour and remains armed for the configured `retype_timeout` window (default 10 seconds), allowing you to single-click again to re-type.
+- **Hold (Long Press):** Cancels the operation immediately, clears the payload from Volatile memory if applicable, and returns to Idle.
 
 ### Standard Typing (PIN Disabled)
 If you set `pin_enabled` to `false`, you can select slots using multi-clicks:

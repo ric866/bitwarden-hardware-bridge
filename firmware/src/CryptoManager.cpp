@@ -39,8 +39,6 @@ bool decryptAndType(const uint8_t* payload, size_t len) {
   free(plaintext);
   
   delay(500);
-  setIdleLED();
-  currentState = STATE_IDLE;
   return true;
 }
 

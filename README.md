@@ -34,7 +34,6 @@ bitwarden-hardware-bridge/
 ├── firmware/              # ESP32-S3 PlatformIO Firmware
 │   ├── platformio.ini     # ESP32-S3 DevKitC-1 with NimBLE & USB CDC/HID configuration
 │   └── src/               # WiFi, BLE GATT server & USB HID Keyboard firmware
-├── old_files/             # Deprecated recovery/reconstruction scripts
 └── README.md              # Repository documentation and setup guide
 ```
 
