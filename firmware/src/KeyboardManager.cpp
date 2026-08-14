@@ -35,6 +35,7 @@ void typeDecryptedPayload(const char* plaintext, size_t len) {
     if (c == '\x1E' && i + 1 < len) {
       uint8_t keycode = plaintext[i + 1];
       i++;
+      delay(40);
       Keyboard.press(keycode);
       delay(40);
       Keyboard.release(keycode);
@@ -54,10 +55,12 @@ void typeDecryptedPayload(const char* plaintext, size_t len) {
     }
 
     if (c == '\t') {
+      delay(40);
       Keyboard.press(KEY_TAB);
       delay(40);
       Keyboard.release(KEY_TAB);
     } else if (c == '\n') {
+      delay(40);
       Keyboard.press(KEY_RETURN);
       delay(40);
       Keyboard.release(KEY_RETURN);
