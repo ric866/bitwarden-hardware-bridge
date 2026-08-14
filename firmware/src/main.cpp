@@ -40,8 +40,8 @@ void setLED(uint8_t r, uint8_t g, uint8_t b)
 // Typing success      : Teal               (0, 50, 30)  – actively typing via USB HID
 // Paired OK           : Green flash        (0, 60,  0)  – BLE pair confirmed
 // Decrypt fail        : Red flash          (60,  0,  0)  – wrong PIN / crypto error
-// Factory reset warn  : Orange flash       (80, 30,  0)  – 5s hold warning
-// Factory wipe        : Bright White       (255,255,255) – 10s full wipe
+// Factory reset warn  : Slow Red flash       (80,  0,  0)  – 5s hold warning
+// Factory wipe        : Bright Red         (255, 0,  0) – 10s full wipe
 // ─────────────────────────────────────────────────────────────────────────────
 
 void setIdleLED()
@@ -187,10 +187,10 @@ void loop()
       unsigned long held = millis() - btnPressStart;
       if (held >= 10000 && bootLow)
       {
-        // Wipe confirmed — solid bright white, clear NVS, restart
+        // Wipe confirmed — solid bright red, clear NVS, restart
         setLED(255, 0, 0);
         preferences.clear();
-        delay(2000); // Hold white visibly before restarting
+        delay(2000); // Hold red visibly before restarting
         ESP.restart();
       }
       else if (held >= 5000 && bootLow)
@@ -311,8 +311,10 @@ void loop()
       // ALWAYS type URL on exactly 4 taps (if configured)
       String url = preferences.getString("wardenskey_url", "");
       if (url.length() > 0) {
+        setLED(0, 50, 30); // Teal
         typeString(url);
         typeString("\n");
+        setIdleLED();
       }
       
       // Reset any pending PIN entry state

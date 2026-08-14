@@ -3,6 +3,7 @@
 Welcome to TheWardensKey! This hardware bridge acts as a physical companion to your Bitwarden password vault. It allows you to securely inject your passwords directly into your computer using a physical keystroke, without relying on clipboard managers or browser extensions.
 
 ## Features at a Glance
+
 - **Direct Keystroke Injection:** Acts as a generic USB HID keyboard to type your credential strings (passwords, usernames, TOTPs).
 - **Client-Side Encryption:** Credentials are encrypted in your browser and decrypted securely on the hardware right when you need them. The hardware bridge NEVER syncs your vault; your browser handles all vault communication and only sends the requested credentials to the bridge on demand.
 - **Offline Slots:** Store up to 2 heavily encrypted credential strings in the hardware's non-volatile memory for on-the-go offline use.
@@ -17,7 +18,7 @@ Welcome to TheWardensKey! This hardware bridge acts as a physical companion to y
 When you first plug in the hardware bridge, it needs to be paired to your Bitwarden vault.
 
 1. **Power the Bridge:** Plug the bridge into your PC. The LED will pulse **Cyan**, indicating it is unpaired and ready.
-2. **Access the Web App:** 
+2. **Access the Web App:**
    - Load the TheWardensKey Progressive Web App (PWA) on your host PC or phone. Ensure the PWA is hosted on an **HTTPS** URL (e.g. GitHub Pages), as Web Bluetooth is blocked on standard HTTP.
 3. **Connect via BLE:** In the Web App, click the "Connect to Bridge" button (or the connect button in the header) to securely connect to the bridge over Web Bluetooth.
 4. **Provisioning JSON:** The Web App will provide a Provisioning JSON block containing a randomly generated 256-bit AES Hardware Security Key. It is stored in the item's password field **and** in a hidden custom field (`hw_aes_key`) for reliable retrieval.
@@ -41,6 +42,7 @@ Your bridge is managed entirely through the newly imported Bitwarden vault item 
 ## 2.5 Web App Vault Lock
 
 The Web App stores your Bitwarden decryption key in the browser's **sessionStorage** (cleared automatically when the tab is closed). You can configure an inactivity timeout in the login form:
+
 - **5 / 15 / 60 Minutes / Never** — after the chosen period of inactivity, the key is wiped and the vault locks.
 - The BLE Connect and Refresh buttons are hidden while the vault is locked.
 - To unlock, click the Refresh (↻) button in the header (if visible) or simply reload the page and re-authenticate.
@@ -59,26 +61,33 @@ The Web App stores your Bitwarden decryption key in the browser's **sessionStora
 You interact with the bridge using the large **Mechanical Key** (or the BOOT button, which functions identically).
 
 ### The "READY TO FIRE" State & Re-typing Window
+
 Unlike previous versions, successfully entering a PIN (or selecting a slot) will not instantly type the password and lock. Instead, it places the device into a **READY TO FIRE** state.
 In this state, the LED changes to a solid color representing the chosen slot:
+
 - **Solid Green:** Volatile RAM Payload (Slot 0)
 - **Solid Deep Blue:** Offline Slot 1
 - **Solid Purple:** Offline Slot 2
 
 Once in this state:
+
 - **Single Click:** Types out the credential string. The LED will turn **Teal** while keystrokes are being sent. After typing, the LED returns to the solid slot colour and remains armed for the configured `retype_timeout` window (default 10 seconds), allowing you to single-click again to re-type.
 - **Hold (Long Press):** Cancels the operation immediately, clears the payload from Volatile memory if applicable, and returns to Idle.
 
 ### Standard Typing (PIN Disabled)
+
 If you set `pin_enabled` to `false`, you can select slots using multi-clicks:
-1. **1 Click:** Selects Volatile Payload -> Enters *READY TO FIRE* (Green)
-2. **2 Clicks:** Selects Offline Slot 1 -> Enters *READY TO FIRE* (Deep Blue)
-3. **3 Clicks:** Selects Offline Slot 2 -> Enters *READY TO FIRE* (Purple)
+
+1. **1 Click:** Selects Volatile Payload -> Enters _READY TO FIRE_ (Green)
+2. **2 Clicks:** Selects Offline Slot 1 -> Enters _READY TO FIRE_ (Deep Blue)
+3. **3 Clicks:** Selects Offline Slot 2 -> Enters _READY TO FIRE_ (Purple)
 
 After a brief pause, the LED will light up. You can then **Click to type** or **Hold to cancel**.
 
 ### Secure Unlocking (PIN Enabled)
+
 If you have PIN security enabled, the device is locked by default.
+
 - A `.` represents a short tap.
 - A `-` represents a long hold (approx. half a second).
 
@@ -89,27 +98,31 @@ If you have PIN security enabled, the device is locked by default.
 5. **Failure:** If you get the PIN wrong, or wait longer than 1.5 seconds between taps, the device will **double-flash Red** and lock up again.
 
 ### Factory Reset
+
 If you lose your Bitwarden vault item or want to unpair the bridge:
-1. Press and **HOLD** either button on the device.
-2. After 5 seconds, the LED will flash **Orange**. Keep holding!
-3. After 10 seconds, the LED will turn bright **White** and erase all internal preferences. The device will reboot into the unpaired state (Pulsing **Cyan** LED).
+
+1. Press and **HOLD** the boot button on the device.
+2. After 5 seconds, the LED will flash **Red**. Keep holding!
+3. After 10 seconds, the LED will turn bright **Red** and erase all internal preferences. The device will reboot into the unpaired state (Pulsing **Cyan** LED).
 
 ---
 
 ## LED Status Reference
-*   **Brief Orange (at boot):** Device is starting up. Normal — clears within 1 second.
-*   **Pulsing Cyan:** Device is unpaired. Needs a Provisioning JSON import from the Web App.
-*   **Dim White:** Idle. Connected via BLE or waiting for payloads.
-*   **Solid Amber:** Payload loaded and waiting. Enter your Morse-code PIN to arm it.
-*   **Magenta flash (on press):** Morse-code character acknowledged during PIN entry.
-*   **Solid Green:** READY TO FIRE (Volatile Payload / Slot 0).
-*   **Solid Deep Blue:** READY TO FIRE (Offline Slot 1).
-*   **Solid Purple:** READY TO FIRE (Offline Slot 2).
-*   **Teal:** Actively typing — USB HID keystrokes being sent to host PC.
-*   **Green double-flash:** BLE pairing confirmed successfully.
-*   **Red double-flash:** Error — incorrect PIN, decryption failure, or connection issue.
-*   **Orange flash:** Factory Reset warning — keep holding! (5 second mark)
-*   **Bright White:** Factory wipe complete — device will reboot into unpaired state.
+
+- **Brief Orange (at boot):** Device is starting up. Normal — clears within 1 second.
+- **Pulsing Cyan:** Device is unpaired. Needs a Provisioning JSON import from the Web App.
+- **Dim White:** Idle. Connected via BLE or waiting for payloads.
+- **Solid Amber:** Payload loaded and waiting. Enter your Morse-code PIN to arm it.
+- **Magenta flash (on press):** Morse-code character acknowledged during PIN entry.
+- **Bright flash (any state):** Whenever you press the button, the LED briefly flashes the full-brightness version of the current state's colour as a physical acknowledgement.
+- **Solid Green:** READY TO FIRE (Volatile Payload / Slot 0).
+- **Solid Deep Blue:** READY TO FIRE (Offline Slot 1).
+- **Solid Purple:** READY TO FIRE (Offline Slot 2).
+- **Teal:** Actively typing — USB HID keystrokes being sent to host PC (applies to credentials and the 4-tap Hardware URL Bookmark).
+- **Green double-flash:** BLE pairing confirmed successfully.
+- **Red double-flash:** Error — incorrect PIN, decryption failure, or connection issue.
+- **Slow Red flash:** Factory Reset warning — keep holding! (5 second mark)
+- **Bright Red:** Factory wipe complete — device will reboot into unpaired state.
 
 ---
 
@@ -128,26 +141,31 @@ If you are developing for TheWardensKey or just want to test the Web App without
 
 TheWardensKey uses Bitwarden's zero-knowledge encryption architecture. This means your vault is downloaded **encrypted**, and the WebApp MUST have your Master Password to decrypt your credentials locally before sending them to the hardware.
 
-**Because the WebApp requires your Master Password to function, Phishing is your primary threat.** 
+**Because the WebApp requires your Master Password to function, Phishing is your primary threat.**
 If an attacker creates a typo-squatted clone of the WebApp (e.g. `vaultn0de.io`), and you accidentally visit it and type your Master Password, the attacker instantly steals your password and your vault.
 
 Because a malicious execution environment cannot be trusted to warn you, we strongly recommend the following strategies:
 
 ### Strategy 1: Private Self-Hosting (Recommended)
+
 Because the WebApp is purely static HTML/CSS/JS with no backend server, you should self-host the `webapp/dist` folder on a secret, private URL (e.g. your own GitHub Pages, Cloudflare Pages, or a local NAS). A phisher cannot typo-squat you if they don't know your private domain.
 
 ### Strategy 2: "Add to Home Screen" (PWA Installation)
-Once you visit the authentic URL (or your private self-hosted URL) on your Desktop or Mobile device, click **"Install App"** (Chrome/Edge) or **"Add to Home Screen"** (iOS/Android). 
+
+Once you visit the authentic URL (or your private self-hosted URL) on your Desktop or Mobile device, click **"Install App"** (Chrome/Edge) or **"Add to Home Screen"** (iOS/Android).
 This creates a standalone app icon. **Only launch the WebApp using this icon.** By never using a browser URL bar, you eliminate the risk of typo-squatting entirely.
 
 ### Strategy 3: The Hardware URL Bookmark
-To guarantee you always visit the correct URL when on a new PC, the ESP32 acts as a physical, un-phishable bookmark. 
-- **Rapidly tap the button exactly 4 times.** 
+
+To guarantee you always visit the correct URL when on a new PC, the ESP32 acts as a physical, un-phishable bookmark.
+
+- **Rapidly tap the button exactly 4 times.**
 - The hardware will automatically type the URL into your browser and press Enter!
 
-*Note: For security and predictability, there is no default fallback URL. The device will only type a URL if you have explicitly configured one.*
+_Note: For security and predictability, there is no default fallback URL. The device will only type a URL if you have explicitly configured one._
 
 To configure your custom self-hosted URL:
+
 1. When you first pair the device (or by manually adding it later), ensure your Bitwarden item has a custom field named `wardenskey_url` (e.g., `https://vault.my-private-nas.com`).
 2. Connect your bridge via BLE in the WebApp to sync the configuration.
 3. Your hardware will now securely type your custom, private URL whenever you use the 4-tap sequence!
