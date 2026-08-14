@@ -27,7 +27,7 @@ When you first plug in the hardware bridge, it needs to be paired to your Bitwar
 
 ## 2. Managing Device Configuration
 
-Your bridge is managed entirely through the newly imported Bitwarden vault item (default name: `bitwarden-bridge`).
+Your bridge is managed entirely through the newly imported Bitwarden vault item (default name: `TheWardensKey Bridge`).
 
 1. Edit the item in Bitwarden and modify the **Custom Fields** to configure the bridge (all custom fields except `hw_aes_key` and `hw_device_id` are completely optional):
    - `pin_enabled`: `true` or `false` (enables/disables the physical security PINs).

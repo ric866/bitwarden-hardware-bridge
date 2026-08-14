@@ -108,7 +108,7 @@ void setup()
     currentState = STATE_UNPAIRED;
   }
 
-  String deviceName = preferences.getString("device_name", "bitwarden-bridge");
+  String deviceName = preferences.getString("device_name", "wardenskey");
 
 
   setupBLE(deviceName);
