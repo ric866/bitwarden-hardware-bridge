@@ -1,6 +1,6 @@
 {
-  "name": "VaultNode",
-  "short_name": "VaultNode",
+  "name": "TheWardensKey",
+  "short_name": "TheWardensKey",
   "description": "Bitwarden Hardware Bridge Companion WebApp",
   "start_url": "./",
   "display": "standalone",

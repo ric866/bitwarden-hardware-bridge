@@ -31,6 +31,18 @@ void typeDecryptedPayload(const char* plaintext, size_t len) {
       continue;
     }
 
+    // Intercept raw keycode commands (\x1E + 1 byte keycode)
+    if (c == '\x1E' && i + 1 < len) {
+      uint8_t keycode = plaintext[i + 1];
+      i++;
+      Keyboard.press(keycode);
+      delay(40);
+      Keyboard.release(keycode);
+      delay(10);
+      delay(250); // OS processing delay for special keys
+      continue;
+    }
+
     // Dynamic character substitution if keymap pairs exist
     if (mapLen >= 2) {
       for (size_t k = 0; k + 1 < mapLen; k += 2) {
@@ -43,11 +55,11 @@ void typeDecryptedPayload(const char* plaintext, size_t len) {
 
     if (c == '\t') {
       Keyboard.press(KEY_TAB);
-      delay(15);
+      delay(40);
       Keyboard.release(KEY_TAB);
     } else if (c == '\n') {
       Keyboard.press(KEY_RETURN);
-      delay(15);
+      delay(40);
       Keyboard.release(KEY_RETURN);
     } else {
       Keyboard.write(c);

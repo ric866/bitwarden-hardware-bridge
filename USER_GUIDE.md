@@ -1,6 +1,6 @@
-# VaultNode Hardware Bridge - User Guide
+# TheWardensKey Hardware Bridge - User Guide
 
-Welcome to VaultNode! This hardware bridge acts as a physical companion to your Bitwarden password vault. It allows you to securely inject your passwords directly into your computer using a physical keystroke, without relying on clipboard managers or browser extensions.
+Welcome to TheWardensKey! This hardware bridge acts as a physical companion to your Bitwarden password vault. It allows you to securely inject your passwords directly into your computer using a physical keystroke, without relying on clipboard managers or browser extensions.
 
 ## Features at a Glance
 - **Direct Keystroke Injection:** Acts as a generic USB HID keyboard to type your credential strings (passwords, usernames, TOTPs).
@@ -18,7 +18,7 @@ When you first plug in the hardware bridge, it needs to be paired to your Bitwar
 
 1. **Power the Bridge:** Plug the bridge into your PC. The LED will pulse **Cyan**, indicating it is unpaired and ready.
 2. **Access the Web App:** 
-   - Load the VaultNode Progressive Web App (PWA) on your host PC or phone. Ensure the PWA is hosted on an **HTTPS** URL (e.g. GitHub Pages), as Web Bluetooth is blocked on standard HTTP.
+   - Load the TheWardensKey Progressive Web App (PWA) on your host PC or phone. Ensure the PWA is hosted on an **HTTPS** URL (e.g. GitHub Pages), as Web Bluetooth is blocked on standard HTTP.
 3. **Connect via BLE:** In the Web App, click the "Connect to Bridge" button (or the connect button in the header) to securely connect to the bridge over Web Bluetooth.
 4. **Provisioning JSON:** The Web App will provide a Provisioning JSON block containing a randomly generated 256-bit AES Hardware Security Key. It is stored in the item's password field **and** in a hidden custom field (`hw_aes_key`) for reliable retrieval.
 5. **Import to Bitwarden:** Copy this JSON block and import it into your Bitwarden Vault (Tools -> Import Data -> Format: Bitwarden (json)).
@@ -115,7 +115,7 @@ If you lose your Bitwarden vault item or want to unpair the bridge:
 
 ## 5. Testing & Development
 
-If you are developing for VaultNode or just want to test the Web App without linking your real Bitwarden account, a complete local testing environment is provided via Docker.
+If you are developing for TheWardensKey or just want to test the Web App without linking your real Bitwarden account, a complete local testing environment is provided via Docker.
 
 1. **Dev Container:** Open the repository in VS Code and select "Reopen in Container". This will automatically spin up a secure, isolated development environment.
 2. **Local Vaultwarden:** A local instance of Vaultwarden (an open-source Bitwarden compatible server) will be started alongside the dev container.
@@ -126,7 +126,7 @@ If you are developing for VaultNode or just want to test the Web App without lin
 
 ## 5. Security & Anti-Phishing (CRITICAL)
 
-VaultNode uses Bitwarden's zero-knowledge encryption architecture. This means your vault is downloaded **encrypted**, and the WebApp MUST have your Master Password to decrypt your credentials locally before sending them to the hardware.
+TheWardensKey uses Bitwarden's zero-knowledge encryption architecture. This means your vault is downloaded **encrypted**, and the WebApp MUST have your Master Password to decrypt your credentials locally before sending them to the hardware.
 
 **Because the WebApp requires your Master Password to function, Phishing is your primary threat.** 
 If an attacker creates a typo-squatted clone of the WebApp (e.g. `vaultn0de.io`), and you accidentally visit it and type your Master Password, the attacker instantly steals your password and your vault.
@@ -148,6 +148,6 @@ To guarantee you always visit the correct URL when on a new PC, the ESP32 acts a
 *Note: For security and predictability, there is no default fallback URL. The device will only type a URL if you have explicitly configured one.*
 
 To configure your custom self-hosted URL:
-1. When you first pair the device (or by manually adding it later), ensure your Bitwarden item has a custom field named `vaultnode_url` (e.g., `https://vault.my-private-nas.com`).
+1. When you first pair the device (or by manually adding it later), ensure your Bitwarden item has a custom field named `wardenskey_url` (e.g., `https://vault.my-private-nas.com`).
 2. Connect your bridge via BLE in the WebApp to sync the configuration.
 3. Your hardware will now securely type your custom, private URL whenever you use the 4-tap sequence!

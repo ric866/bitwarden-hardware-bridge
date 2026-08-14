@@ -289,6 +289,20 @@ export async function formatBitwardenPayload(
         const ms = step.substring(6);
         payload += String.fromCharCode(0x1F) + ms + String.fromCharCode(0x1F);
       }
+      else if (step.startsWith('special:')) {
+        const key = step.substring(8);
+        const codeMap: Record<string, number> = {
+          'up': 0xDA,
+          'down': 0xD9,
+          'left': 0xD8,
+          'right': 0xD7,
+          'esc': 0xB1,
+          'win': 0x83
+        };
+        if (codeMap[key]) {
+          payload += String.fromCharCode(0x1E) + String.fromCharCode(codeMap[key]);
+        }
+      }
       else if (step.startsWith('cf:')) {
         const cfIndex = parseInt(step.split(':')[1]);
         if (item.customFields && item.customFields[cfIndex]) {

@@ -1,20 +1,19 @@
-# VaultNode Architecture
+# TheWardensKey Architecture
 
-## Overview
-VaultNode is a secure, multi-node hardware password bridge. It consists of two main components:
-1. **WebApp (PWA)**: A Progressive Web App that runs in the browser, authenticates with Bitwarden, decrypts your vault locally, and acts as the control interface. The hardware bridge NEVER syncs your vault; your browser handles all vault communication and only sends the requested credentials to the bridge on demand.
-2. **Hardware Bridge (ESP32-S3)**: A microcontroller that acts as a USB HID Keyboard. It receives an encrypted credential string from the WebApp via BLE and types it out to the host PC.
+TheWardensKey is a secure, multi-node hardware password bridge. It consists of two main components:
+1. **WebApp/PWA (Browser)**: Connects to the Bitwarden Vault, decrypts passwords using your master password in RAM, encrypts the desired credential sequence with a unique AES-256-GCM hardware key, and sends the ciphertext over Web Bluetooth (BLE).
+2. **Firmware (ESP32-S3)**: Connects via BLE, receives the ciphertext, stores it in RAM or NVS (for offline slots), and only decrypts and types the payload as a USB HID Keyboard when a physical Morse code PIN is entered.
 
-## C4 Model
+## System Context Diagram
 
 ```mermaid
 C4Context
-    title System Context for VaultNode
-
-    Person(user, "User", "A user of the system")
-    System(pwa, "VaultNode WebApp", "Progressive Web App that connects to Bitwarden and hardware")
-    System(hardware, "VaultNode Hardware", "ESP32-S3 USB HID Keyboard")
-    System_Ext(bitwarden, "Bitwarden / Vaultwarden", "Password Manager API")
+    title System Context for TheWardensKey
+    
+    Person(user, "User", "A person who wants to securely log into systems")
+    System(pwa, "TheWardensKey WebApp", "Progressive Web App that connects to Bitwarden and hardware")
+    System(hardware, "TheWardensKey Hardware", "ESP32-S3 USB HID Keyboard")
+    System_Ext(bitwarden, "Bitwarden Vault", "Bitwarden Server / Vaultwarden instance")
     System_Ext(pc, "Host PC", "The computer the hardware is plugged into")
 
     Rel(user, pwa, "Interacts with UI, unlocks vault")
@@ -24,17 +23,19 @@ C4Context
     Rel(hardware, pc, "Sends keystrokes (USB HID)")
 ```
 
+## Container Diagram
+
 ```mermaid
 C4Container
-    title Container Diagram for VaultNode
+    title Container Diagram for TheWardensKey
 
-    System_Boundary(webapp, "VaultNode WebApp") {
-        Container(ui, "Browser UI", "HTML/CSS/TS", "User interface")
-        Container(crypto, "Crypto Service", "Node-Forge", "Handles AES-256-GCM encryption/decryption")
-        Container(ble, "Web Bluetooth", "Browser API", "Communicates with hardware via BLE")
+    System_Boundary(webapp, "TheWardensKey WebApp") {
+        Container(auth, "Authentication & Vault Sync", "TypeScript", "Handles Bitwarden login, downloads and decrypts vault metadata.")
+        Container(crypto, "WebCrypto Engine", "TypeScript (Native WebCrypto)", "JIT decrypts selected password and re-encrypts using AES-256-GCM Hardware Key.")
+        Container(ble, "Web Bluetooth Manager", "TypeScript", "Connects to ESP32 and transmits encrypted payload.")
     }
 
-    System_Boundary(fw, "VaultNode Firmware (ESP32-S3)") {
+    System_Boundary(fw, "TheWardensKey Firmware (ESP32-S3)") {
         Container(ble_server, "BLE GATT Server", "NimBLE", "Receives secure payloads over Bluetooth")
         Container(fw_crypto, "MbedTLS", "C++", "Decrypts AES-256-GCM payloads")
         Container(usb, "USB HID", "TinyUSB", "Emulates keyboard input")

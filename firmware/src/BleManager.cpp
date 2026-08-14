@@ -29,7 +29,7 @@ bool applyConfig(const String& body) {
       dn_start += 15;
       int dn_end = body.indexOf("\"", dn_start);
       String newName = body.substring(dn_start, dn_end);
-      String oldName = preferences.getString("device_name", "vaultnode");
+      String oldName = preferences.getString("device_name", "wardenskey");
       // Name change requires reboot so BLE advertising + mDNS hostname both update
       if (newName.length() > 0 && newName != oldName) rebootNeeded = true;
       preferences.putString("device_name", newName);
@@ -78,11 +78,11 @@ bool applyConfig(const String& body) {
       preferences.putString("keymap", body.substring(km_start, km_end));
     }
     
-    int url_start = body.indexOf("\"vaultnode_url\":\"");
+    int url_start = body.indexOf("\"wardenskey_url\":\"");
     if (url_start != -1) {
-      url_start += 17;
+      url_start += 18;
       int url_end = body.indexOf("\"", url_start);
-      preferences.putString("vaultnode_url", body.substring(url_start, url_end));
+      preferences.putString("wardenskey_url", body.substring(url_start, url_end));
     }
     
     return rebootNeeded;

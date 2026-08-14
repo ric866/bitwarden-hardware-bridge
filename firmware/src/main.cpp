@@ -309,7 +309,7 @@ void loop()
     if (tapCount == 4)
     {
       // ALWAYS type URL on exactly 4 taps (if configured)
-      String url = preferences.getString("vaultnode_url", "");
+      String url = preferences.getString("wardenskey_url", "");
       if (url.length() > 0) {
         typeString(url);
         typeString("\n");

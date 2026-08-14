@@ -1,4 +1,4 @@
-# VaultNode - Developer Guide
+# TheWardensKey - Developer Guide
 
 ## Architecture Overview
 
@@ -126,15 +126,14 @@ If you are using a reverse proxy (like Pangolin, Traefik, or Nginx Proxy Manager
 version: '3.8'
 
 services:
-  vaultnode-webapp:
-    image: nginx:alpine
-    container_name: vaultnode-webapp
+  thewardenskey-webapp:
+    build: .
+    container_name: thewardenskey-webapp
     restart: unless-stopped
     ports:
       # Map host port 8080 to container port 80.
       # Point your reverse proxy (e.g. Pangolin) to this port.
       - "8080:80"
-    volumes:
       # Mount the static files from your /dist folder into Nginx's default public directory
       - ./dist:/usr/share/nginx/html:ro
 ```

@@ -160,14 +160,14 @@ async function connectBLEDevice(retries: number = 2) {
         folders: [],
         items: [{
           type: 1,
-          name: bluetoothDevice.name || 'VaultNode Bridge',
+          name: bluetoothDevice.name || 'TheWardensKey Bridge',
           login: { password: base64Key },
           fields: [
-            { name: 'vaultnode_target', value: 'esp32-s3',                           type: 0 },
+            { name: 'wardenskey_target', value: 'esp32-s3',                           type: 0 },
             { name: 'hw_aes_key',       value: base64Key,                             type: 1 },
             { name: 'hw_device_id',     value: deviceId,                              type: 0 },
-            { name: 'device_name',      value: bluetoothDevice.name || 'vaultnode',   type: 0 },
-            { name: 'vaultnode_url',    value: window.location.origin,                type: 0 },
+            { name: 'device_name',      value: bluetoothDevice.name || 'wardenskey',  type: 0 },
+            { name: 'wardenskey_url',   value: window.location.origin,                type: 0 },
 
             { name: 'pin_enabled',      value: 'true',                                type: 0 },
             { name: 'pin_v',            value: '-...',                                type: 1 },
@@ -229,7 +229,7 @@ async function connectBLEDevice(retries: number = 2) {
                 if (cf.name.startsWith('map_') && cf.name.length > 4 && cf.value) {
                   const srcChar = cf.name.substring(4);
                   keymapPairs += srcChar[0] + cf.value[0];
-                } else if (cf.name !== 'hw_aes_key' && cf.name !== 'hw_device_id' && cf.name !== 'vaultnode_target') {
+                } else if (cf.name !== 'hw_aes_key' && cf.name !== 'hw_device_id' && cf.name !== 'wardenskey_target') {
                   if (cf.name === 'pin_enabled') {
                     configObj[cf.name] = (cf.value === 'true' || cf.value === '1');
                   } else {
@@ -439,7 +439,7 @@ function updateSequenceUI() {
   } else {
     customSequence.forEach(step => {
       const span = document.createElement('span');
-      span.className = `seq-block ${['tab', 'enter'].includes(step) ? 'special' : ''}`;
+      span.className = `seq-block ${['tab', 'enter', 'space'].includes(step) || step.startsWith('special:') || step.startsWith('delay:') ? 'special' : ''}`;
       span.textContent = step.toUpperCase();
       blocksContainer.appendChild(span);
     });

@@ -1,4 +1,4 @@
-# VaultNode - Bitwarden Hardware Password Bridge (ESP32-S3 USB HID)
+# TheWardensKey - Bitwarden Hardware Password Bridge (ESP32-S3 USB HID)
 
 A secure, multi-node hardware password bridge consisting of a **Bitwarden WebApp / PWA** and **ESP32-S3 Firmware**.
 

@@ -1,5 +1,5 @@
 {
-  "name": "bitwarden-hardware-password-bridge",
+  "name": "the-wardens-key",
   "version": "1.0.0",
   "description": "Bitwarden hardware bridge webapp transmitting AES-256 encrypted credentials to ESP32-S3 USB HID over Web Bluetooth",
   "main": "dist/app.js",

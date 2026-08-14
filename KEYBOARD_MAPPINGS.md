@@ -1,12 +1,12 @@
-# VaultNode Keyboard Mappings
+# TheWardensKey Keyboard Mappings
 
-By default, the VaultNode ESP32 bridge emulates a standard US (ANSI) keyboard layout via USB HID. If your host computer is configured to use a different keyboard layout (e.g., UK ISO, German QWERTZ, French AZERTY), the characters sent by VaultNode might not match what is typed on your screen.
+By default, the TheWardensKey ESP32 bridge emulates a standard US (ANSI) keyboard layout via USB HID. If your host computer is configured to use a different keyboard layout (e.g., UK ISO, German QWERTZ, French AZERTY), the characters sent by TheWardensKey might not match what is typed on your screen.
 
 To fix this, you can configure **dynamic character mapping** directly in your Bitwarden Vault using Custom Fields.
 
 ## How it Works
 
-VaultNode will look for any custom fields on your bridge item that start with `map_`. The character immediately following `map_` is the **target character** you want to type, and the **value** of the field is the **keystroke** the ESP32 needs to emulate on a US layout to achieve that output on your host machine.
+TheWardensKey will look for any custom fields on your bridge item that start with `map_`. The character immediately following `map_` is the **target character** you want to type, and the **value** of the field is the **keystroke** the ESP32 needs to emulate on a US layout to achieve that output on your host machine.
 
 When you connect via BLE, the WebApp securely compiles all `map_` rules into a dense dictionary and saves them to the ESP32.
 
@@ -72,4 +72,4 @@ The French layout swaps several alpha characters and requires Shift for numbers.
 4. Enter the `map_<char>` rule in the **Name** box (e.g., `map_@`).
 5. Enter the substituted keystroke in the **Value** box (e.g., `"`).
 6. **Save** the vault item.
-7. Open the VaultNode WebApp and **Connect to Bridge** via BLE to sync your new mappings to the hardware!
+7. Open the TheWardensKey WebApp and **Connect to Bridge** via BLE to sync your new mappings to the hardware!
