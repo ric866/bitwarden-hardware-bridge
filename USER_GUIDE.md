@@ -137,7 +137,19 @@ If you are developing for TheWardensKey or just want to test the Web App without
 
 ---
 
-## 5. Security & Anti-Phishing (CRITICAL)
+## 5. Troubleshooting: Missing TAB or ENTER Keys
+
+If you notice that `TAB` or `ENTER` keys are being "dropped" or swallowed by your host computer when typing a long sequence, but work perfectly fine otherwise, you are likely experiencing an **OS Autocomplete Hook**.
+
+Modern operating systems (Windows, macOS) and applications (like browsers or Notepad++) actively monitor fast, continuous streams of keystrokes to generate predictive text, spellcheck, or autocomplete suggestions. When an autocomplete engine calculates a suggestion for a word you are currently typing, it temporarily "hooks" or intercepts the next control key (like `TAB` or `ENTER`). The OS uses that key to blindly accept the invisible autocomplete suggestion, preventing the key from ever reaching the application! 
+
+If you encounter this (e.g., your username types perfectly, but the `TAB` is swallowed by the OS):
+1. **The Punctuation Trick:** Punctuation marks (like `!`, `@`, or `_`) instantly break the OS word-boundary and dismiss the autocomplete hook. If you can end your username with a punctuation mark, the following `TAB` or `ENTER` will execute flawlessly.
+2. **The `+ ESC` sequence:** You can use the Sequence Builder in the Web App to manually insert an `ESC` key right before your `TAB` or `ENTER` (e.g. `[Username] -> [ESC] -> [TAB] -> [Password] -> [ENTER]`). The `ESC` key forces the OS to dismiss any pending autocomplete dialogs before the `TAB` is sent.
+
+---
+
+## 6. Security & Anti-Phishing (CRITICAL)
 
 TheWardensKey uses Bitwarden's zero-knowledge encryption architecture. This means your vault is downloaded **encrypted**, and the WebApp MUST have your Master Password to decrypt your credentials locally before sending them to the hardware.
 
