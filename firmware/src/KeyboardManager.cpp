@@ -35,8 +35,11 @@ void typeDecryptedPayload(const char* plaintext, size_t len) {
     if (c == '\x1E' && i + 1 < len) {
       uint8_t keycode = plaintext[i + 1];
       i++;
-      Keyboard.write(keycode);
       delay(50);
+      Keyboard.press(keycode);
+      delay(40);
+      Keyboard.release(keycode);
+      delay(250); // OS processing delay for special keys
       continue;
     }
 
@@ -50,14 +53,21 @@ void typeDecryptedPayload(const char* plaintext, size_t len) {
       }
     }
 
-    Keyboard.write(c);
-
-    // Slight delay to prevent USB host from dropping keystrokes (especially on re-types)
-    delay(15);
-    
-    // Add an additional delay after special keys to allow the OS to process them (focus shifting takes time)
-    if (c == '\n' || c == '\t') {
-      delay(150);
+    if (c == '\t') {
+      delay(50);
+      Keyboard.press(KEY_TAB);
+      delay(40);
+      Keyboard.release(KEY_TAB);
+      delay(250);
+    } else if (c == '\n') {
+      delay(50);
+      Keyboard.press(KEY_RETURN);
+      delay(40);
+      Keyboard.release(KEY_RETURN);
+      delay(250);
+    } else {
+      Keyboard.write(c);
+      delay(15);
     }
   }
 }
