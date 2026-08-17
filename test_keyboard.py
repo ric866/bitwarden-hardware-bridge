@@ -35,11 +35,19 @@ def main():
     try:
         # Grab the device to prevent keystrokes from going to the console
         device.grab()
+        last_time = None
         for event in device.read_loop():
             if event.type == evdev.ecodes.EV_KEY:
+                current_time = event.timestamp()
+                delta_ms = ((current_time - last_time) * 1000) if last_time else 0.0
+                last_time = current_time
+                
                 key_event = evdev.categorize(event)
                 state = "DOWN" if key_event.keystate == 1 else "UP" if key_event.keystate == 0 else "HOLD"
-                print(f"{state:4} | {key_event.keycode} | Code: {key_event.scancode}")
+                
+                # Format timestamp as HH:MM:SS.mmm
+                time_str = f"{current_time:.3f}"
+                print(f"[{time_str}] (+{delta_ms:6.1f}ms) | {state:4} | {key_event.keycode:15} | Code: {key_event.scancode}")
     except KeyboardInterrupt:
         print("\nExiting...")
     except Exception as e:

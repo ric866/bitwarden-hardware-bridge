@@ -10,6 +10,11 @@ void initKeyboard() {
   USB.begin();
 }
 
+// Helper function for precision blocking delays
+void blocking_delay(uint32_t ms) {
+  delayMicroseconds(ms * 1000);
+}
+
 void typeDecryptedPayload(const char* plaintext, size_t len) {
   size_t mapLen = cachedKeymap.length();
 
@@ -35,7 +40,11 @@ void typeDecryptedPayload(const char* plaintext, size_t len) {
     if (c == '\x1E' && i + 1 < len) {
       uint8_t keycode = plaintext[i + 1];
       i++;
-      Keyboard.write(keycode);
+      blocking_delay(20);
+      Keyboard.press(keycode);
+      blocking_delay(30);
+      Keyboard.release(keycode);
+      blocking_delay(150);
       continue;
     }
 
@@ -49,7 +58,22 @@ void typeDecryptedPayload(const char* plaintext, size_t len) {
       }
     }
 
-    Keyboard.write(c);
+    if (c == '\t') {
+      blocking_delay(20);
+      Keyboard.press(KEY_TAB);
+      blocking_delay(30); // 30ms physical hold time
+      Keyboard.release(KEY_TAB);
+      blocking_delay(150); // Focus shift time
+    } else if (c == '\n') {
+      blocking_delay(20);
+      Keyboard.press(KEY_RETURN);
+      blocking_delay(30);
+      Keyboard.release(KEY_RETURN);
+      blocking_delay(150);
+    } else {
+      Keyboard.write(c);
+      blocking_delay(10); // Throttle normal typing to ~50 WPM
+    }
   }
 }
 
