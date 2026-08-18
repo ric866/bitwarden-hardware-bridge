@@ -43,23 +43,46 @@ export function parseBitwardenJson(jsonText: string): VaultData {
 }
 
 export async function syncBitwardenVaultApi(
+  env: string,
   serverUrl: string,
+  useProxy: boolean,
   email: string,
   masterPassword: string,
   totpCode?: string,
   onProgress?: (msg: string) => void
 ): Promise<VaultData> {
-  let cleanServerUrl = serverUrl.trim().replace(/\/+$/, '');
-  
-  // @ts-ignore
-  const isDev = process.env.NODE_ENV === 'development';
-  
-  if (!cleanServerUrl) {
-    cleanServerUrl = isDev ? '' : 'https://bitwarden.com';
-  } else if (!cleanServerUrl.startsWith('http://') && !cleanServerUrl.startsWith('https://')) {
-    cleanServerUrl = 'https://' + cleanServerUrl;
+  let targetDomain = serverUrl.trim().replace(/\/+$/, '');
+  let spoofOrigin = targetDomain;
+
+  if (env === 'bitwarden.eu') {
+    targetDomain = 'https://bitwarden.eu';
+    spoofOrigin = 'https://vault.bitwarden.eu';
+  } else if (env === 'bitwarden.com') {
+    targetDomain = 'https://bitwarden.com';
+    spoofOrigin = 'https://vault.bitwarden.com';
+  } else if (targetDomain && !targetDomain.startsWith('http')) {
+    targetDomain = 'https://' + targetDomain;
+    spoofOrigin = targetDomain;
   }
-  const tokenEndpoint = `${cleanServerUrl}/identity/connect/token`;
+
+  const identityEndpoint = env === 'custom' 
+    ? `${targetDomain}/identity/connect/token` 
+    : `https://identity.${targetDomain.replace('https://', '')}/connect/token`;
+
+  const syncEndpoint = env === 'custom' 
+    ? `${targetDomain}/api/sync` 
+    : `https://api.${targetDomain.replace('https://', '')}/sync`;
+
+  const reqHeaders: Record<string, string> = { 'Content-Type': 'application/x-www-form-urlencoded' };
+  let finalTokenEndpoint = identityEndpoint;
+  let finalSyncEndpoint = syncEndpoint;
+
+  if (useProxy) {
+    finalTokenEndpoint = '/proxy/identity/connect/token';
+    finalSyncEndpoint = '/proxy/api/sync';
+    reqHeaders['X-Proxy-Target'] = targetDomain;
+    reqHeaders['X-Proxy-Origin'] = spoofOrigin;
+  }
 
   const { hash: passwordHash, masterKeyBits } = await deriveMasterPasswordHash(email, masterPassword);
 
@@ -79,9 +102,9 @@ export async function syncBitwardenVaultApi(
   }
 
   if (onProgress) onProgress('Authenticating with server...');
-  const tokenRes = await fetch(tokenEndpoint, {
+  const tokenRes = await fetch(finalTokenEndpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: reqHeaders,
     body: bodyParams.toString()
   });
 
@@ -90,7 +113,7 @@ export async function syncBitwardenVaultApi(
     let errMsg = errText || 'Invalid credentials or server URL';
     try {
       const errJson = JSON.parse(errText);
-      if (errJson.error === 'TwoFactorRequired') {
+      if (errJson.error === 'TwoFactorRequired' || errJson.error === 'two_factor_required') {
         throw new Error('2FA_REQUIRED');
       }
       if (errJson.error_description) {
@@ -106,9 +129,11 @@ export async function syncBitwardenVaultApi(
   const accessToken = tokenData.access_token;
 
   if (onProgress) onProgress('Downloading vault data...');
-  const syncEndpoint = `${cleanServerUrl}/api/sync`;
-  const syncRes = await fetch(syncEndpoint, {
-    headers: { Authorization: `Bearer ${accessToken}` }
+  const syncRes = await fetch(finalSyncEndpoint, {
+    headers: { 
+      Authorization: `Bearer ${accessToken}`, 
+      ...(useProxy ? { 'X-Proxy-Target': targetDomain, 'X-Proxy-Origin': spoofOrigin } : {}) 
+    }
   });
 
   if (!syncRes.ok) {

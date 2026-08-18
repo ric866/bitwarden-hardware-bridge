@@ -32,10 +32,19 @@ module.exports = {
     allowedHosts: 'all',
     proxy: [
       {
-        context: ['/api', '/identity'],
-        target: 'https://localhost:8080',
+        context: ['/proxy'],
+        target: 'http://placeholder',
         secure: false,
-        changeOrigin: true
+        changeOrigin: true,
+        router: function(req) {
+          return req.headers['x-proxy-target'] || 'https://localhost:8080';
+        },
+        pathRewrite: { '^/proxy': '' },
+        onProxyReq: (proxyReq, req) => {
+          if (req.headers['x-proxy-origin']) {
+            proxyReq.setHeader('Origin', req.headers['x-proxy-origin']);
+          }
+        }
       }
     ]
   },

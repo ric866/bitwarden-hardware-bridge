@@ -72,8 +72,18 @@
           </div>
           <form id="bw-auth-form" class="modern-form" action="javascript:void(0);">
             <div class="input-group">
-              <label for="bw-server-url">Vaultwarden Server (Optional)</label>
-              <input type="url" id="bw-server-url" placeholder="Leave blank for bitwarden.com">
+              <label for="bw-server-env">Environment / Server</label>
+              <select id="bw-server-env" style="width: 100%; padding: 12px; background: rgba(0,0,0,0.2); border: 1px solid var(--card-border); border-radius: 6px; color: var(--text-color); margin-bottom: 8px;">
+                <option value="bitwarden.com">Bitwarden US (bitwarden.com)</option>
+                <option value="bitwarden.eu">Bitwarden EU (bitwarden.eu)</option>
+                <option value="custom">Custom Server (Vaultwarden)</option>
+              </select>
+              <input type="url" id="bw-server-url" placeholder="https://vaultwarden.local" style="display: none; margin-bottom: 8px;">
+              
+              <div id="proxy-toggle-container" style="display: flex; align-items: center; gap: 8px;">
+                <input type="checkbox" id="bw-use-proxy" checked>
+                <label for="bw-use-proxy" style="margin: 0; font-size: 0.85rem; color: var(--text-hint);">Route via reverse proxy (Bypasses CORS)</label>
+              </div>
             </div>
             <div class="input-group">
               <label for="bw-email">Email Address</label>

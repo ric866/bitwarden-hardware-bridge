@@ -579,7 +579,38 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // Restore previous server and email
+  const bwServerEnvSelect = document.getElementById('bw-server-env') as HTMLSelectElement;
   const bwServerInput = document.getElementById('bw-server-url') as HTMLInputElement;
+  const proxyContainer = document.getElementById('proxy-toggle-container') as HTMLDivElement;
+  
+  // @ts-ignore
+  if (process.env.NODE_ENV !== 'development') {
+    proxyContainer.style.display = 'none';
+  }
+  bwServerEnvSelect.addEventListener('change', () => {
+    if (bwServerEnvSelect.value === 'custom') {
+      bwServerInput.style.display = 'block';
+      bwServerInput.required = true;
+      proxyContainer.style.display = 'none';
+    } else {
+      bwServerInput.style.display = 'none';
+      bwServerInput.required = false;
+      // @ts-ignore
+      if (process.env.NODE_ENV === 'development') {
+        proxyContainer.style.display = 'flex';
+      }
+    }
+  });
+  
+  if (bwServerEnvSelect && localStorage.getItem('bw-server-env')) {
+    bwServerEnvSelect.value = localStorage.getItem('bw-server-env')!;
+    bwServerEnvSelect.dispatchEvent(new Event('change'));
+  }
+  if (localStorage.getItem('bw-requires-2fa') === 'true') {
+    const totpGroup = document.getElementById('bw-totp-group');
+    if (totpGroup) totpGroup.style.display = 'block';
+  }
+
   const bwEmailInput = document.getElementById('bw-email') as HTMLInputElement;
   const bwPasswordInput = document.getElementById('bw-password') as HTMLInputElement;
   
@@ -600,7 +631,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Sync Live Bitwarden API Event
   document.getElementById('bw-auth-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    let serverUrl = bwServerInput.value;
+    const env = bwServerEnvSelect.value;
+    const serverUrl = bwServerInput.value;
     const email = bwEmailInput.value;
     const password = bwPasswordInput.value;
     const totpInput = document.getElementById('bw-totp') as HTMLInputElement;
@@ -609,9 +641,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (!email || !password) return;
 
-    if (serverUrl.includes('localhost') || serverUrl.includes('127.0.0.1')) {
-      serverUrl = '';
-    }
 
     btn.disabled = true;
     const originalText = btn.textContent;
@@ -621,11 +650,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     let is2fa = false;
 
     try {
-      const data = await syncBitwardenVaultApi(serverUrl, email, password, totpInput.value, (msg) => {
+      const useProxy = (document.getElementById('bw-use-proxy') as HTMLInputElement)?.checked || false;
+      const data = await syncBitwardenVaultApi(env, serverUrl, useProxy, email, password, totpInput.value, (msg) => {
         btn.textContent = msg;
       });
       
-      localStorage.setItem('bw-server-url', bwServerInput.value);
+      localStorage.setItem('bw-server-env', env);
+      localStorage.setItem('bw-server-url', serverUrl);
+      if (totpInput.value) {
+        localStorage.setItem('bw-requires-2fa', 'true');
+      } else {
+        localStorage.removeItem('bw-requires-2fa');
+      }
       localStorage.setItem('bw-email', email);
 
       currentVaultData = data;

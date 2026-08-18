@@ -149,7 +149,20 @@ If you encounter this (e.g., your username types perfectly, but the `TAB` is swa
 
 ---
 
-## 6. Security & Anti-Phishing (CRITICAL)
+## 6. Understanding CORS & The Reverse Proxy Toggle
+
+If you use the official Bitwarden Cloud servers (`bitwarden.com` or `bitwarden.eu`), you will encounter Cross-Origin Resource Sharing (CORS) blocks if you host the PWA on your own custom domain. The official Bitwarden API explicitly rejects requests from third-party websites to prevent credential theft.
+
+To solve this, the WebApp includes a **Universal Dynamic Proxy** feature, controlled by the `Route via reverse proxy (Bypasses CORS)` checkbox on the login screen.
+
+- **In Local Development (npm start):** Checking this box routes your requests through the local Webpack Dev Server, which dynamically spoofs the CORS headers and seamlessly connects you to the official Bitwarden Cloud (or any custom Vaultwarden server).
+- **In Production:** If you are self-hosting the PWA in production (e.g., on a NAS or homelab), checking this box will cause the PWA to send API requests to relative paths (like `/proxy/identity...`). You can then configure your own NGINX or Traefik reverse proxy to intercept those `/proxy` requests and forward them to Bitwarden, completely solving the CORS issue without needing a public proxy!
+
+If you are using a self-hosted **Vaultwarden** instance, you do not need the proxy. You can simply configure Vaultwarden's `ALLOW_ORIGINS` environment variable to include the domain where you host TheWardensKey.
+
+---
+
+## 7. Security & Anti-Phishing (CRITICAL)
 
 TheWardensKey uses Bitwarden's zero-knowledge encryption architecture. This means your vault is downloaded **encrypted**, and the WebApp MUST have your Master Password to decrypt your credentials locally before sending them to the hardware.
 
