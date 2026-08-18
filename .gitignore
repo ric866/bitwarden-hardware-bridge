@@ -18,6 +18,7 @@ yarn-error.log*
 *.bin
 *.elf
 *.hex
+patch_*
 
 # DevContainer generated certs & demo data
 .devcontainer/ssl/
