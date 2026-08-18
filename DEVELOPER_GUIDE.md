@@ -48,6 +48,14 @@ The cornerstone of the security model relies on the fact that the Bitwarden Mast
 4. When a user clicks a credential to send it to the bridge, `crypto.ts` encrypts the selected credential string (password, username, or TOTP) using AES-256-GCM with a random 12-byte IV. Note that the hardware bridge NEVER syncs the vault; the browser handles all vault communication and only sends the requested credentials to the bridge on demand.
 5. The encrypted payload (IV + Ciphertext + Auth Tag) is transmitted to the bridge over a GATT Characteristic write.
 
+### Universal Dynamic CORS Proxy
+Because the official Bitwarden Cloud APIs (`identity.bitwarden.com`) enforce strict CORS to prevent third-party origins from stealing credentials, a purely client-side PWA hosted on a custom domain will have its fetch requests blocked by the browser. 
+To bypass this without shipping a mandatory backend, we implemented a **Universal Dynamic Proxy**:
+1. When proxying is enabled in the UI, `bitwarden.ts` intercepts the fetch request and re-routes it to the relative path `/proxy/...`.
+2. It attaches two crucial HTTP headers: `X-Proxy-Target` (the true destination) and `X-Proxy-Origin` (the required spoofed origin).
+3. In local development (`npm start`), `webpack.config.js` uses `http-proxy-middleware`'s dynamic `router` function to parse the `X-Proxy-Target` header, route the request, and inject the `Origin` header to fool the Bitwarden server.
+4. In production, this architecture allows power-users to seamlessly map this `/proxy` route in their own NGINX or Traefik instances.
+
 ### Development & Build
 To build the frontend:
 ```bash

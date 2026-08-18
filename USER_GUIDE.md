@@ -158,6 +158,37 @@ To solve this, the WebApp includes a **Universal Dynamic Proxy** feature, contro
 - **In Local Development (npm start):** Checking this box routes your requests through the local Webpack Dev Server, which dynamically spoofs the CORS headers and seamlessly connects you to the official Bitwarden Cloud (or any custom Vaultwarden server).
 - **In Production:** If you are self-hosting the PWA in production (e.g., on a NAS or homelab), checking this box will cause the PWA to send API requests to relative paths (like `/proxy/identity...`). You can then configure your own NGINX or Traefik reverse proxy to intercept those `/proxy` requests and forward them to Bitwarden, completely solving the CORS issue without needing a public proxy!
 
+### NGINX Configuration Example for Production
+If you deploy this PWA behind NGINX, you can seamlessly handle the dynamic proxy routing by adding the following location block to your server configuration. This perfectly mirrors the dynamic CORS-spoofing behavior of the local development server.
+
+```nginx
+location /proxy/ {
+    # Extract the target URL and origin from the headers injected by the PWA
+    set $proxy_target $http_x_proxy_target;
+    set $proxy_origin $http_x_proxy_origin;
+
+    if ($proxy_target = "") {
+        return 400 "Missing X-Proxy-Target header";
+    }
+
+    # Note: Using variables in proxy_pass requires a resolver to be configured in your server block (e.g., `resolver 1.1.1.1;`)
+
+    # Strip the /proxy/ prefix before forwarding
+    rewrite ^/proxy/(.*) /$1 break;
+
+    # Forward the request to Bitwarden
+    proxy_pass $proxy_target;
+
+    # Spoof the Origin header to bypass Bitwarden Cloud CORS restrictions
+    proxy_set_header Origin $proxy_origin;
+
+    # Standard SSL proxy headers
+    proxy_ssl_server_name on;
+    proxy_pass_request_headers on;
+    proxy_set_header Host $proxy_host;
+}
+```
+
 If you are using a self-hosted **Vaultwarden** instance, you do not need the proxy. You can simply configure Vaultwarden's `ALLOW_ORIGINS` environment variable to include the domain where you host TheWardensKey.
 
 ---
