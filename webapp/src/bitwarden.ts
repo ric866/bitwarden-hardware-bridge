@@ -104,9 +104,9 @@ export async function syncBitwardenVaultApi(
   bodyParams.append('password', passwordHash);
   bodyParams.append('scope', 'api offline_access');
   bodyParams.append('client_id', 'web');
-  bodyParams.append('device_identifier', 'webapp-bridge');
-  bodyParams.append('device_name', 'Web App Bridge');
-  bodyParams.append('device_type', '9');
+  bodyParams.append('deviceIdentifier', 'webapp-bridge');
+  bodyParams.append('deviceName', 'Web App Bridge');
+  bodyParams.append('deviceType', '9');
   
   if (totpCode) {
     bodyParams.append('twoFactorProvider', '0'); // 0 = Authenticator, but this often works for Email 2FA too.
