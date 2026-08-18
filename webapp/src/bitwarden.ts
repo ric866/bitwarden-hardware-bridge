@@ -227,6 +227,10 @@ export async function syncBitwardenVaultApi(
         if (password.includes('|')) password = await decryptString(password, symKey);
         if (totp.includes('|')) totp = await decryptString(totp, symKey);
       }
+      
+      if (cipher.organizationId || cipher.OrganizationId) {
+        itemName = `[ORG] ${itemName}`;
+      }
 
       const customFields: {name: string, value: string}[] = [];
       const fieldsRaw = cipher.fields || cipher.Fields || [];
