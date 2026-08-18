@@ -575,6 +575,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       document.getElementById('explorer-view')?.classList.add('hidden');
       document.getElementById('header-refresh-btn')?.classList.add('hidden');
       document.getElementById('header-connect-btn')?.classList.add('hidden');
+    const pwInput = document.getElementById('bw-password') as HTMLInputElement;
+    const totpInput = document.getElementById('bw-totp') as HTMLInputElement;
+    const btn = document.getElementById('sync-api-btn') as HTMLButtonElement;
+    if (pwInput) pwInput.value = '';
+    if (totpInput) totpInput.value = '';
+    if (btn) btn.textContent = 'Authenticate & Fetch';
     }
   }
 
@@ -684,7 +690,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           totpGroup.style.display = 'block';
           totpInput.focus();
         }
-        btn.textContent = 'Submit 2FA Code';
+        btn.textContent = 'Submit';
       } else {
         log(error.message, true);
         btn.textContent = 'Failed';
@@ -738,6 +744,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('header-lock-btn')?.classList.add('hidden');
     document.getElementById('header-logout-btn')?.classList.add('hidden');
     document.getElementById('header-connect-btn')?.classList.add('hidden');
+    const pwInput = document.getElementById('bw-password') as HTMLInputElement;
+    const totpInput = document.getElementById('bw-totp') as HTMLInputElement;
+    const btn = document.getElementById('sync-api-btn') as HTMLButtonElement;
+    if (pwInput) pwInput.value = '';
+    if (totpInput) totpInput.value = '';
+    if (btn) btn.textContent = 'Authenticate & Fetch';
   });
 
   // Log Out — wipes session key AND all cached vault data, full reload
@@ -745,8 +757,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     sessionStorage.removeItem('bw_session_key');
     sessionStorage.removeItem('bw_lock_timeout');
     localStorage.removeItem('bitwardenVaultData');
-    localStorage.removeItem('bw-server-url');
-    localStorage.removeItem('bw-email');
+    // We intentionally do not remove bw-server-url, bw-server-env, or bw-email so the user doesn't have to re-type them on their personal device
     if (bluetoothDevice?.gatt?.connected) bluetoothDevice.gatt.disconnect();
     log('Logged out and cleared all local data.');
     location.reload();
@@ -827,6 +838,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('header-lock-btn')?.classList.add('hidden');
     document.getElementById('header-logout-btn')?.classList.add('hidden');
     document.getElementById('header-connect-btn')?.classList.add('hidden');
+    const pwInput = document.getElementById('bw-password') as HTMLInputElement;
+    const totpInput = document.getElementById('bw-totp') as HTMLInputElement;
+    const btn = document.getElementById('sync-api-btn') as HTMLButtonElement;
+    if (pwInput) pwInput.value = '';
+    if (totpInput) totpInput.value = '';
+    if (btn) btn.textContent = 'Authenticate & Fetch';
   }
 
   function startLockTimer() {
