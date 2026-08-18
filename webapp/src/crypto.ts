@@ -163,3 +163,56 @@ export async function decryptString(encStr: string | null | undefined, symKey: A
     return `[Decryption Failed: ${encStr.slice(0, 20)}...]`;
   }
 }
+
+export async function decryptBuffer(encStr: string | null | undefined, symKey: ArrayBuffer): Promise<Uint8Array | null> {
+  if (!encStr || !encStr.includes('|')) return null;
+  try {
+    const symKeyBytes = new Uint8Array(symKey).slice(0, 32);
+    const key = await window.crypto.subtle.importKey(
+      'raw', symKeyBytes as any, { name: 'AES-CBC' }, false, ['decrypt']
+    );
+    
+    const parts = encStr.split('|');
+    const typeIv = parts[0].split('.');
+    const ivStr = typeIv[1];
+    const ctStr = parts[1];
+    
+    const ivBytes = base64ToUint8Array(ivStr);
+    const ctBytes = base64ToUint8Array(ctStr);
+    
+    const decrypted = await window.crypto.subtle.decrypt(
+      { name: 'AES-CBC', iv: ivBytes as any },
+      key,
+      ctBytes as any
+    );
+    
+    return new Uint8Array(decrypted);
+  } catch (e) {
+    return null;
+  }
+}
+
+export async function decryptRsaBuffer(encStr: string | null | undefined, rsaPrivateKey: CryptoKey): Promise<Uint8Array | null> {
+  if (!encStr || !encStr.includes('.')) return null;
+  try {
+    const parts = encStr.split('.');
+    const encType = parseInt(parts[0], 10);
+    // For types 3, 4, 5, 6, the ciphertext is the part after the dot. (If there are pipes, it's just the first pipe part, or the whole thing)
+    // Actually, type 3 and 4 format is usually `3.ciphertext` or `4.ciphertext`
+    let ctStr = parts[1];
+    if (ctStr.includes('|')) {
+      ctStr = ctStr.split('|')[0];
+    }
+    const ctBytes = base64ToUint8Array(ctStr);
+    
+    const decrypted = await window.crypto.subtle.decrypt(
+      { name: 'RSA-OAEP' },
+      rsaPrivateKey,
+      ctBytes
+    );
+    
+    return new Uint8Array(decrypted);
+  } catch (e) {
+    return null;
+  }
+}

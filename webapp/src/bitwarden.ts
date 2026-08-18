@@ -1,5 +1,5 @@
 import { BitwardenVaultItem, BitwardenFolder, HardwareTransmissionMode } from './types';
-import { deriveMasterPasswordHash, getSymmetricKey, decryptString } from './crypto';
+import { deriveMasterPasswordHash, getSymmetricKey, decryptString, decryptBuffer, decryptRsaBuffer } from './crypto';
 import { TOTP } from 'totp-generator';
 
 export interface VaultData {
@@ -193,6 +193,39 @@ export async function syncBitwardenVaultApi(
     });
   }
 
+  const orgKeys: Record<string, ArrayBuffer> = {};
+  if (symKey && syncData.profile && syncData.profile.privateKey) {
+    try {
+      const pkBytes = await decryptBuffer(syncData.profile.privateKey, symKey);
+      if (pkBytes) {
+        let rsaPrivateKey: CryptoKey | null = null;
+        try {
+          rsaPrivateKey = await window.crypto.subtle.importKey(
+            'pkcs8', pkBytes, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt']
+          );
+        } catch(e) {
+          rsaPrivateKey = await window.crypto.subtle.importKey(
+            'pkcs8', pkBytes, { name: 'RSA-OAEP', hash: 'SHA-1' }, false, ['decrypt']
+          ).catch(() => null);
+        }
+        if (rsaPrivateKey) {
+          const orgs = syncData.profile.organizations || syncData.profile.Organizations || syncData.organizations || syncData.Organizations || [];
+          for (const org of orgs) {
+            if (org.key || org.Key) {
+              const orgSymKeyBytes = await decryptRsaBuffer(org.key || org.Key, rsaPrivateKey);
+              if (orgSymKeyBytes) {
+                const orgId = org.id || org.Id;
+                if (orgId) orgKeys[orgId] = orgSymKeyBytes;
+              }
+            }
+          }
+        }
+      }
+    } catch(e) {
+      console.warn('Failed to parse organizations', e);
+    }
+  }
+
   const ciphers = syncData.ciphers || syncData.Ciphers || syncData.profile?.ciphers || [];
   const items: BitwardenVaultItem[] = [];
 
@@ -220,13 +253,16 @@ export async function syncBitwardenVaultApi(
       let password = login.password || login.Password || '';
       let totp = login.totp || login.Totp || '';
       
-      if (symKey) {
-        if (itemName.includes('|')) itemName = await decryptString(itemName, symKey);
-        if (username.includes('|')) username = await decryptString(username, symKey);
-        if (uri.includes('|')) uri = await decryptString(uri, symKey);
-        if (password.includes('|')) password = await decryptString(password, symKey);
-        if (totp.includes('|')) totp = await decryptString(totp, symKey);
+      const orgId = cipher.organizationId || cipher.OrganizationId;
+      const itemSymKey = (orgId && orgKeys[orgId]) ? orgKeys[orgId] : symKey;
+      if (itemSymKey) {
+        if (itemName.includes('|')) itemName = await decryptString(itemName, itemSymKey);
+        if (username.includes('|')) username = await decryptString(username, itemSymKey);
+        if (uri.includes('|')) uri = await decryptString(uri, itemSymKey);
+        if (password.includes('|')) password = await decryptString(password, itemSymKey);
+        if (totp.includes('|')) totp = await decryptString(totp, itemSymKey);
       }
+
       
       if (cipher.organizationId || cipher.OrganizationId) {
         itemName = `[ORG] ${itemName}`;
@@ -237,10 +273,8 @@ export async function syncBitwardenVaultApi(
       const fieldPromises = fieldsRaw.map(async (f: any) => {
         let fName = f.name || f.Name || '';
         let fValue = f.value || f.Value || '';
-        if (symKey) {
-          if (fName.includes('|')) fName = await decryptString(fName, symKey);
-          if (fValue.includes('|')) fValue = await decryptString(fValue, symKey);
-        }
+          if (fName.includes('|')) fName = await decryptString(fName, itemSymKey);
+          if (fValue.includes('|')) fValue = await decryptString(fValue, itemSymKey);
         if (fName && fValue) return { name: fName, value: fValue };
         return null;
       });
