@@ -1,5 +1,5 @@
 import { BitwardenVaultItem, BitwardenFolder, HardwareTransmissionMode } from './types';
-import { deriveMasterPasswordHash, getSymmetricKey, decryptString, decryptBuffer, decryptRsaBuffer } from './crypto';
+import { deriveMasterPasswordHash, getSymmetricKey, decryptString, decryptBuffer, decryptRsaBuffer, decryptRsaBufferExtended } from './crypto';
 import { TOTP } from 'totp-generator';
 
 export interface VaultData {
@@ -278,16 +278,16 @@ export async function syncBitwardenVaultApi(
         itemName = `[${orgStatus}] ${itemName}`;
       }
 
-        itemName = `[ORG] ${itemName}`;
-      }
 
       const customFields: {name: string, value: string}[] = [];
       const fieldsRaw = cipher.fields || cipher.Fields || [];
       const fieldPromises = fieldsRaw.map(async (f: any) => {
         let fName = f.name || f.Name || '';
         let fValue = f.value || f.Value || '';
+          if (itemSymKey) {
           if (fName.includes('|')) fName = await decryptString(fName, itemSymKey as ArrayBuffer);
           if (fValue.includes('|')) fValue = await decryptString(fValue, itemSymKey as ArrayBuffer);
+        }
         if (fName && fValue) return { name: fName, value: fValue };
         return null;
       });
