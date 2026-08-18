@@ -651,7 +651,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     try {
       const useProxy = (document.getElementById('bw-use-proxy') as HTMLInputElement)?.checked || false;
-      const data = await syncBitwardenVaultApi(env, serverUrl, useProxy, email, password, totpInput.value, (msg) => {
+      const data = await syncBitwardenVaultApi(env, serverUrl, useProxy, email, password, totpInput.value, (msg: string) => {
         btn.textContent = msg;
       });
       
@@ -905,10 +905,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     
     try {
+      const env = localStorage.getItem('bw-server-env') || 'bitwarden.com';
       const serverUrl = localStorage.getItem('bw-server-url') || '';
+      const useProxy = (document.getElementById('bw-use-proxy') as HTMLInputElement)?.checked || false;
       const email = localStorage.getItem('bw-email') || '';
       
-      const newVault = await syncBitwardenVaultApi(serverUrl, email, masterPassword, undefined, (msg) => {
+      const newVault = await syncBitwardenVaultApi(env, serverUrl, useProxy, email, masterPassword, undefined, (msg: string) => {
         if (verifyError) {
           verifyError.style.color = 'var(--text-muted)';
           verifyError.textContent = msg;
