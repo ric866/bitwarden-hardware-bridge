@@ -73,7 +73,7 @@ export async function syncBitwardenVaultApi(
     ? `${targetDomain}/api/sync` 
     : `https://api.${targetDomain.replace('https://', '')}/sync`;
 
-  const reqHeaders: Record<string, string> = { 'Content-Type': 'application/x-www-form-urlencoded' };
+  const reqHeaders: Record<string, string> = { 'Content-Type': 'application/x-www-form-urlencoded', 'Bitwarden-Client-Version': '2024.1.0' };
   let finalTokenEndpoint = identityEndpoint;
   let finalSyncEndpoint = syncEndpoint;
   let syncProxyTarget = targetDomain;
@@ -148,7 +148,7 @@ export async function syncBitwardenVaultApi(
   if (onProgress) onProgress('Downloading vault data...');
   const syncRes = await fetch(finalSyncEndpoint, {
     headers: { 
-      Authorization: `Bearer ${accessToken}`, 
+      Authorization: `Bearer ${accessToken}`, 'Bitwarden-Client-Version': '2024.1.0', 
       ...(useProxy ? { 'X-Proxy-Target': syncProxyTarget, 'X-Proxy-Origin': spoofOrigin } : {}) 
     }
   });
