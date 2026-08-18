@@ -105,32 +105,34 @@ export async function deriveMasterPasswordHash(email: string, masterPassword: st
 }
 
 export async function getSymmetricKey(masterKeyBits: ArrayBuffer, profileKeyStr: string): Promise<ArrayBuffer> {
-  const masterKey = await window.crypto.subtle.importKey(
-    'raw', masterKeyBits, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
-  );
-  
-  // HKDF Expand equivalent using HMAC directly: hmac(masterKey, 'enc' + 0x01)
-  const info = new TextEncoder().encode('enc\x01');
-  const encKeyBits = await window.crypto.subtle.sign('HMAC', masterKey, info as any);
-  
-  const encKey = await window.crypto.subtle.importKey(
-    'raw', encKeyBits, { name: 'AES-CBC' }, false, ['decrypt']
-  );
-  
   const parts = profileKeyStr.split('|');
   const typeIv = parts[0].split('.');
+  const encType = parseInt(typeIv[0], 10);
   const ivStr = typeIv[1];
   const ctStr = parts[1];
-  
+
+  let actualEncKeyBits = masterKeyBits;
+  if (encType === 2) {
+    const masterKey = await window.crypto.subtle.importKey(
+      'raw', masterKeyBits, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+    );
+    const info = new TextEncoder().encode('enc\x01');
+    actualEncKeyBits = await window.crypto.subtle.sign('HMAC', masterKey, info as any);
+  }
+
+  const encKey = await window.crypto.subtle.importKey(
+    'raw', actualEncKeyBits, { name: 'AES-CBC' }, false, ['decrypt']
+  );
+
   const ivBytes = base64ToUint8Array(ivStr);
   const ctBytes = base64ToUint8Array(ctStr);
-  
+
   const symKeyBits = await window.crypto.subtle.decrypt(
     { name: 'AES-CBC', iv: ivBytes as any },
     encKey,
     ctBytes as any
   );
-  
+
   return symKeyBits;
 }
 
