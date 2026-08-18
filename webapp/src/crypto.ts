@@ -130,7 +130,7 @@ export async function getSymmetricKey(masterKeyBits: ArrayBuffer, profileKeyStr:
   const symKeyBits = await window.crypto.subtle.decrypt(
     { name: 'AES-CBC', iv: ivBytes as any },
     encKey,
-    ctBytes as any
+    ctBytes.buffer as ArrayBuffer
   );
 
   return symKeyBits;
@@ -155,7 +155,7 @@ export async function decryptString(encStr: string | null | undefined, symKey: A
     const decrypted = await window.crypto.subtle.decrypt(
       { name: 'AES-CBC', iv: ivBytes as any },
       key,
-      ctBytes as any
+      ctBytes.buffer as ArrayBuffer
     );
     
     return new TextDecoder().decode(decrypted);
@@ -183,7 +183,7 @@ export async function decryptBuffer(encStr: string | null | undefined, symKey: A
     const decrypted = await window.crypto.subtle.decrypt(
       { name: 'AES-CBC', iv: ivBytes as any },
       key,
-      ctBytes as any
+      ctBytes.buffer as ArrayBuffer
     );
     
     return new Uint8Array(decrypted);
@@ -208,7 +208,7 @@ export async function decryptRsaBuffer(encStr: string | null | undefined, rsaPri
     const decrypted = await window.crypto.subtle.decrypt(
       { name: 'RSA-OAEP' },
       rsaPrivateKey,
-      ctBytes
+      ctBytes.buffer as ArrayBuffer
     );
     
     return new Uint8Array(decrypted);

@@ -201,11 +201,11 @@ export async function syncBitwardenVaultApi(
         let rsaPrivateKey: CryptoKey | null = null;
         try {
           rsaPrivateKey = await window.crypto.subtle.importKey(
-            'pkcs8', pkBytes, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt']
+            'pkcs8', pkBytes.buffer as ArrayBuffer, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt']
           );
         } catch(e) {
           rsaPrivateKey = await window.crypto.subtle.importKey(
-            'pkcs8', pkBytes, { name: 'RSA-OAEP', hash: 'SHA-1' }, false, ['decrypt']
+            'pkcs8', pkBytes.buffer as ArrayBuffer, { name: 'RSA-OAEP', hash: 'SHA-1' }, false, ['decrypt']
           ).catch(() => null);
         }
         if (rsaPrivateKey) {
@@ -215,7 +215,7 @@ export async function syncBitwardenVaultApi(
               const orgSymKeyBytes = await decryptRsaBuffer(org.key || org.Key, rsaPrivateKey);
               if (orgSymKeyBytes) {
                 const orgId = org.id || org.Id;
-                if (orgId) orgKeys[orgId] = orgSymKeyBytes;
+                if (orgId) orgKeys[orgId] = orgSymKeyBytes.buffer as ArrayBuffer;
               }
             }
           }
@@ -273,8 +273,8 @@ export async function syncBitwardenVaultApi(
       const fieldPromises = fieldsRaw.map(async (f: any) => {
         let fName = f.name || f.Name || '';
         let fValue = f.value || f.Value || '';
-          if (fName.includes('|')) fName = await decryptString(fName, itemSymKey);
-          if (fValue.includes('|')) fValue = await decryptString(fValue, itemSymKey);
+          if (fName.includes('|')) fName = await decryptString(fName, itemSymKey as ArrayBuffer);
+          if (fValue.includes('|')) fValue = await decryptString(fValue, itemSymKey as ArrayBuffer);
         if (fName && fValue) return { name: fName, value: fValue };
         return null;
       });
