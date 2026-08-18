@@ -194,10 +194,15 @@ export async function syncBitwardenVaultApi(
   }
 
   const orgKeys: Record<string, ArrayBuffer> = {};
-  if (symKey && syncData.profile && syncData.profile.privateKey) {
+  let orgStatus = "OK";
+  if (!syncData.profile?.privateKey && !syncData.profile?.PrivateKey) orgStatus = "NO_PRIVATE_KEY";
+
+  const rawPrivateKey = syncData.profile?.privateKey || syncData.profile?.PrivateKey;
+  if (symKey && rawPrivateKey) {
     try {
-      const pkBytes = await decryptBuffer(syncData.profile.privateKey, symKey);
-      if (pkBytes) {
+      const pkBytes = await decryptBuffer(rawPrivateKey, symKey);
+      if (!pkBytes) orgStatus = "DECRYPT_BUFFER_FAILED";
+      else {
         let rsaPrivateKey: CryptoKey | null = null;
         try {
           rsaPrivateKey = await window.crypto.subtle.importKey(
@@ -208,11 +213,16 @@ export async function syncBitwardenVaultApi(
             'pkcs8', pkBytes.buffer as ArrayBuffer, { name: 'RSA-OAEP', hash: 'SHA-1' }, false, ['decrypt']
           ).catch(() => null);
         }
-        if (rsaPrivateKey) {
+        if (!rsaPrivateKey) orgStatus = "IMPORT_KEY_FAILED";
+        else {
+
           const orgs = syncData.profile.organizations || syncData.profile.Organizations || syncData.organizations || syncData.Organizations || [];
+          if (orgs.length === 0) orgStatus = "NO_ORGS_FOUND";
+
           for (const org of orgs) {
             if (org.key || org.Key) {
-              const orgSymKeyBytes = await decryptRsaBuffer(org.key || org.Key, rsaPrivateKey);
+              const orgSymKeyBytes = await decryptRsaBufferExtended(org.key || org.Key, rsaPrivateKey);
+              if (!orgSymKeyBytes) orgStatus = "DECRYPT_RSA_FAILED";
               if (orgSymKeyBytes) {
                 const orgId = org.id || org.Id;
                 if (orgId) orgKeys[orgId] = orgSymKeyBytes.buffer as ArrayBuffer;
@@ -265,6 +275,9 @@ export async function syncBitwardenVaultApi(
 
       
       if (cipher.organizationId || cipher.OrganizationId) {
+        itemName = `[${orgStatus}] ${itemName}`;
+      }
+
         itemName = `[ORG] ${itemName}`;
       }
 

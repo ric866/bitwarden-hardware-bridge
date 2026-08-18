@@ -216,3 +216,19 @@ export async function decryptRsaBuffer(encStr: string | null | undefined, rsaPri
     return null;
   }
 }
+
+export async function decryptRsaBufferExtended(encStr: string | null | undefined, rsaPrivateKey: CryptoKey): Promise<Uint8Array | null> {
+  const decrypted = await decryptRsaBuffer(encStr, rsaPrivateKey);
+  if (!decrypted) return null;
+  // If the decrypted bytes are actually a UTF-8 string containing Base64, decode it!
+  try {
+    const text = new TextDecoder().decode(decrypted);
+    // Check if it looks like Base64 (only valid b64 chars)
+    if (/^[A-Za-z0-9+/=]+$/.test(text)) {
+      return base64ToUint8Array(text);
+    }
+  } catch(e) {
+    // Not valid UTF-8
+  }
+  return decrypted;
+}
