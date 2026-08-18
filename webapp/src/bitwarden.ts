@@ -113,7 +113,12 @@ export async function syncBitwardenVaultApi(
     let errMsg = errText || 'Invalid credentials or server URL';
     try {
       const errJson = JSON.parse(errText);
-      if (errJson.error === 'TwoFactorRequired' || errJson.error === 'two_factor_required') {
+      if (
+        errJson.error === 'TwoFactorRequired' || 
+        errJson.error === 'two_factor_required' ||
+        (errJson.error === 'invalid_grant' && errJson.error_description === 'Two factor required.') ||
+        (errText && errText.toLowerCase().includes('two factor'))
+      ) {
         throw new Error('2FA_REQUIRED');
       }
       if (errJson.error_description) {
