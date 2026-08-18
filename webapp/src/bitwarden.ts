@@ -76,11 +76,23 @@ export async function syncBitwardenVaultApi(
   const reqHeaders: Record<string, string> = { 'Content-Type': 'application/x-www-form-urlencoded' };
   let finalTokenEndpoint = identityEndpoint;
   let finalSyncEndpoint = syncEndpoint;
+  let syncProxyTarget = targetDomain;
 
   if (useProxy) {
-    finalTokenEndpoint = '/proxy/identity/connect/token';
-    finalSyncEndpoint = '/proxy/api/sync';
-    reqHeaders['X-Proxy-Target'] = targetDomain;
+    try {
+      const iUrl = new URL(identityEndpoint);
+      finalTokenEndpoint = `/proxy${iUrl.pathname}`;
+      reqHeaders['X-Proxy-Target'] = `${iUrl.protocol}//${iUrl.host}`;
+
+      const sUrl = new URL(syncEndpoint);
+      finalSyncEndpoint = `/proxy${sUrl.pathname}`;
+      syncProxyTarget = `${sUrl.protocol}//${sUrl.host}`;
+    } catch(e) {
+      finalTokenEndpoint = '/proxy/identity/connect/token';
+      finalSyncEndpoint = '/proxy/api/sync';
+      reqHeaders['X-Proxy-Target'] = targetDomain;
+      syncProxyTarget = targetDomain;
+    }
     reqHeaders['X-Proxy-Origin'] = spoofOrigin;
   }
 
@@ -137,7 +149,7 @@ export async function syncBitwardenVaultApi(
   const syncRes = await fetch(finalSyncEndpoint, {
     headers: { 
       Authorization: `Bearer ${accessToken}`, 
-      ...(useProxy ? { 'X-Proxy-Target': targetDomain, 'X-Proxy-Origin': spoofOrigin } : {}) 
+      ...(useProxy ? { 'X-Proxy-Target': syncProxyTarget, 'X-Proxy-Origin': spoofOrigin } : {}) 
     }
   });
 
