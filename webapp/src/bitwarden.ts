@@ -2,6 +2,8 @@ import { BitwardenVaultItem, BitwardenFolder, HardwareTransmissionMode } from '.
 import { deriveMasterPasswordHash, getSymmetricKey, decryptString, decryptBuffer, decryptRsaBuffer, decryptRsaBufferExtended, base64ToUint8Array } from './crypto';
 import { TOTP } from 'totp-generator';
 
+const DEBUG_VAULT = false;
+
 export interface VaultData {
   folders: BitwardenFolder[];
   items: BitwardenVaultItem[];
@@ -293,7 +295,9 @@ export async function syncBitwardenVaultApi(
 
       
       if (cipher.organizationId || cipher.OrganizationId) {
-        itemName = `[${orgStatus}] ${itemName}`;
+        if (DEBUG_VAULT) {
+          itemName = `[${orgStatus}] ${itemName}`;
+        }
       }
 
 
