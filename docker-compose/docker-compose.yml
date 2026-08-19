@@ -1,11 +1,11 @@
-version: '3.8'
+version: "3.8"
 
 services:
-  wardens-bridge:
+  wardens-key:
     build:
       context: ../
       dockerfile: docker-compose/Dockerfile
-    container_name: wardens-bridge
+    container_name: wardens-key
     ports:
       - "8080:80"
     restart: unless-stopped
@@ -19,7 +19,7 @@ services:
 
   # --- OPTIONAL: Local Vaultwarden Server ---
   # Uncomment the block below to deploy a self-hosted Vaultwarden instance alongside the bridge.
-  # 
+  #
   # vaultwarden:
   #   image: vaultwarden/server:latest
   #   container_name: vaultwarden
