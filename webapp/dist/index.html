@@ -101,9 +101,8 @@
               <label for="bw-totp">Authenticator / 2FA Code</label>
               <input type="text" id="bw-totp" placeholder="6-digit code (if required)" autocomplete="one-time-code" maxlength="6">
             </div>
-            <div class="input-group" style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
-              <input type="checkbox" id="bw-cache-local">
-              <label for="bw-cache-local" style="margin: 0; font-size: 0.9rem; color: var(--text-color);">Cache vault locally for offline use</label>
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-direction: row;">
+              <input type="checkbox" id="bw-cache-local"><label for="bw-cache-local" style="margin: 0; font-size: 0.9rem; color: var(--text-color);">Cache vault locally for offline use</label>
             </div>
             <div class="input-group">
               <label for="bw-lock-timeout">Vault Timeout (Lock After)</label>

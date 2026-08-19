@@ -774,8 +774,22 @@ document.addEventListener('DOMContentLoaded', async () => {
     const btn = document.getElementById('sync-api-btn') as HTMLButtonElement;
     if (pwInput) pwInput.value = '';
     if (totpInput) totpInput.value = '';
-    if (btn) {
-      btn.textContent = localStorage.getItem('bw_cached_vault') ? 'Unlock Local Vault' : 'Authenticate & Fetch';
+    
+    if (localStorage.getItem('bw_cached_vault')) {
+      isCachedMode = true;
+      if (btn) btn.textContent = 'Unlock Local Vault';
+      if (bwServerEnvSelect) bwServerEnvSelect.parentElement!.style.display = 'none';
+      if (bwEmailInput) bwEmailInput.parentElement!.style.display = 'none';
+      const totpGroup = document.getElementById('bw-totp-group');
+      if (totpGroup) totpGroup.style.display = 'none';
+      const cacheLocalCheck = document.getElementById('bw-cache-local') as HTMLInputElement;
+      if (cacheLocalCheck) {
+        cacheLocalCheck.checked = true;
+        cacheLocalCheck.parentElement!.style.display = 'none';
+      }
+    } else {
+      isCachedMode = false;
+      if (btn) btn.textContent = 'Authenticate & Fetch';
     }
   });
 
