@@ -220,9 +220,24 @@ export async function syncBitwardenVaultApi(
           if (orgs.length === 0) orgStatus = "NO_ORGS_FOUND";
 
           for (const org of orgs) {
-            if (org.key || org.Key) {
-              const orgSymKeyBytes = await decryptRsaBufferExtended(org.key || org.Key, rsaPrivateKey);
-              if (!orgSymKeyBytes) orgStatus = "DECRYPT_RSA_FAILED";
+            const orgKeyStr = org.key || org.Key;
+            if (orgKeyStr) {
+              let orgSymKeyBytes: Uint8Array | null = null;
+              if (orgKeyStr.startsWith('0.') || orgKeyStr.startsWith('2.')) {
+                orgSymKeyBytes = await decryptBuffer(orgKeyStr, symKey);
+                if (orgSymKeyBytes) {
+                  try {
+                    const text = new TextDecoder().decode(orgSymKeyBytes);
+                    if (/^[A-Za-z0-9+/=]+$/.test(text) && text.length > 40) {
+                      orgSymKeyBytes = base64ToUint8Array(text);
+                    }
+                  } catch(e) {}
+                }
+              } else {
+                orgSymKeyBytes = await decryptRsaBufferExtended(orgKeyStr, rsaPrivateKey);
+              }
+              
+              if (!orgSymKeyBytes) orgStatus = `DECRYPT_ORG_KEY_FAILED_${orgKeyStr.split('.')[0]}`;
               if (orgSymKeyBytes) {
                 const orgId = org.id || org.Id;
                 if (orgId) orgKeys[orgId] = orgSymKeyBytes.buffer as ArrayBuffer;

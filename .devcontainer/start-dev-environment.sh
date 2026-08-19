@@ -35,4 +35,3 @@ echo "[Container Startup] All services started successfully!"
 echo "  - Vaultwarden Server (Host / Container): https://localhost:8080"
 echo "  - WebApp Dev Server (Host / Container): http://localhost:3000 (run 'npm --prefix /workspace/webapp start' manually)"
 
-exec tail -f /dev/null

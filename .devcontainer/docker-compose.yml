@@ -1,6 +1,14 @@
 version: '3.8'
 
 services:
+  pre-startup:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    volumes:
+      - ..:/workspace:cached
+    command: /bin/bash /workspace/.devcontainer/start-dev-environment.sh
+
   app:
     build:
       context: .
@@ -14,7 +22,7 @@ services:
       - BITWARDEN_SERVER_URL=https://localhost:8080
       - NODE_TLS_REJECT_UNAUTHORIZED=0
       - ESPPORT=/dev/ttyACM0
-    command: /bin/bash /workspace/.devcontainer/start-dev-environment.sh
+    command: sleep infinity
     depends_on:
       - bitwarden
     network_mode: service:bitwarden
@@ -36,6 +44,10 @@ services:
     volumes:
       - bitwarden-vault-data:/data
       - ./ssl:/ssl:ro
+    depends_on:
+      pre-startup:
+        condition: service_completed_successfully
 
 volumes:
   bitwarden-vault-data:
+

@@ -27,6 +27,6 @@
       ]
     }
   },
-  "postCreateCommand": "curl -fsSL https://antigravity.google/cli/install.sh | bash && echo '[[ -f /workspace/.devcontainer/setup-dev-nodes.sh ]] && bash /workspace/.devcontainer/setup-dev-nodes.sh' >> /root/.bashrc",
+  "postCreateCommand": "curl -fsSL https://antigravity.google/cli/install.sh | bash",
   "remoteUser": "vscode"
 }
