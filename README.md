@@ -40,6 +40,18 @@ bitwarden-hardware-bridge/
 
 ---
 
+## Docker Compose (Production Ready)
+
+If you want to host the WebApp bridge securely for yourself or others, use the provided Docker Compose stack:
+
+```bash
+cd docker-compose
+docker-compose up -d --build
+```
+This deploys a highly-optimized Nginx container that serves the WebApp and acts as a hardened, dynamic CORS proxy. It natively intercepts preflight requests and spoofs origins, bypassing all Bitwarden CORS restrictions. See the `docker-compose/README.md` for critical SSL requirements and optional Vaultwarden integration.
+
+---
+
 ## Command Quick Reference
 
 | Action | Command | Description |
