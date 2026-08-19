@@ -1,53 +1,60 @@
 version: '3.8'
-
 services:
   pre-startup:
     build:
       context: .
       dockerfile: Dockerfile
     volumes:
-      - ..:/workspace:cached
+    - ..:/workspace:cached
     command: /bin/bash /workspace/.devcontainer/start-dev-environment.sh
-
   app:
     build:
       context: .
       dockerfile: Dockerfile
     volumes:
-      - ..:/workspace:cached
-      - ../.antigravity:/home/vscode/.gemini
-      - /dev:/dev:rw
+    - ..:/workspace:cached
+    - ../.antigravity:/home/vscode/.gemini
+    - /dev:/dev:rw
     privileged: true
     environment:
-      - BITWARDEN_SERVER_URL=https://localhost:8080
-      - NODE_TLS_REJECT_UNAUTHORIZED=0
-      - ESPPORT=/dev/ttyACM0
+    - BITWARDEN_SERVER_URL=https://localhost:8080
+    - NODE_TLS_REJECT_UNAUTHORIZED=0
+    - ESPPORT=/dev/ttyACM0
     command: sleep infinity
     depends_on:
-      - bitwarden
+    - bitwarden
     network_mode: service:bitwarden
-
   bitwarden:
     image: vaultwarden/server:latest
     container_name: bitwarden-test-server
     restart: always
     environment:
-      - WEBSOCKET_ENABLED=true
-      - SIGNUPS_ALLOWED=true
-      - DOMAIN=https://localhost:8080
-      - INSECURE_COOKIE_SECURE=false
-      - ROCKET_PORT=8080
-      - ROCKET_TLS={certs="/ssl/certs.pem",key="/ssl/key.pem"}
+    - WEBSOCKET_ENABLED=true
+    - SIGNUPS_ALLOWED=true
+    - DOMAIN=https://localhost:8080
+    - INSECURE_COOKIE_SECURE=false
+    - ROCKET_PORT=8080
+    - ROCKET_TLS={certs="/ssl/certs.pem",key="/ssl/key.pem"}
     ports:
-      - "8080:8080"
-      - "3000:3000"
+    - 8080:8080
+    - 3000:3000
     volumes:
-      - bitwarden-vault-data:/data
-      - ./ssl:/ssl:ro
+    - bitwarden-vault-data:/data
+    - ./ssl:/ssl:ro
     depends_on:
       pre-startup:
         condition: service_completed_successfully
-
+  nginx-test:
+    image: nginx:alpine
+    container_name: nginx-test-proxy
+    ports:
+    - 8081:80
+    volumes:
+    - ../docker-compose/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    - ../webapp/dist:/usr/share/nginx/html:ro
+    restart: always
+    depends_on:
+      pre-startup:
+        condition: service_completed_successfully
 volumes:
-  bitwarden-vault-data:
-
+  bitwarden-vault-data: null
