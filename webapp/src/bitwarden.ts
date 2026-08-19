@@ -1,5 +1,5 @@
 import { BitwardenVaultItem, BitwardenFolder, HardwareTransmissionMode } from './types';
-import { deriveMasterPasswordHash, getSymmetricKey, decryptString, decryptBuffer, decryptRsaBuffer, decryptRsaBufferExtended } from './crypto';
+import { deriveMasterPasswordHash, getSymmetricKey, decryptString, decryptBuffer, decryptRsaBuffer, decryptRsaBufferExtended, base64ToUint8Array } from './crypto';
 import { TOTP } from 'totp-generator';
 
 export interface VaultData {
