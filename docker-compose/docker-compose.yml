@@ -1,0 +1,41 @@
+version: '3.8'
+
+services:
+  wardens-bridge:
+    build:
+      context: ../
+      dockerfile: docker-compose/Dockerfile
+    container_name: wardens-bridge
+    ports:
+      - "8080:80"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - bridge_network
+    # IMPORTANT: The Web Serial API requires a Secure Context (HTTPS).
+    # You MUST place this container behind an SSL-terminating reverse proxy
+    # such as Cloudflare Tunnels, Nginx Proxy Manager, or Traefik!
+
+  # --- OPTIONAL: Local Vaultwarden Server ---
+  # Uncomment the block below to deploy a self-hosted Vaultwarden instance alongside the bridge.
+  # 
+  # vaultwarden:
+  #   image: vaultwarden/server:latest
+  #   container_name: vaultwarden
+  #   environment:
+  #     - WEBSOCKET_ENABLED=true
+  #     - SIGNUPS_ALLOWED=true
+  #   volumes:
+  #     - vw-data:/data
+  #   ports:
+  #     - "8081:80"
+  #   restart: unless-stopped
+  #   networks:
+  #     - bridge_network
+
+networks:
+  bridge_network:
+
+volumes:
+  vw-data:
