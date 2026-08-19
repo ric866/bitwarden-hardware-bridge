@@ -774,7 +774,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     const btn = document.getElementById('sync-api-btn') as HTMLButtonElement;
     if (pwInput) pwInput.value = '';
     if (totpInput) totpInput.value = '';
-    if (btn) btn.textContent = 'Authenticate & Fetch';
+    if (btn) {
+      btn.textContent = localStorage.getItem('bw_cached_vault') ? 'Unlock Local Vault' : 'Authenticate & Fetch';
+    }
   });
 
   // Log Out — wipes session key AND all cached vault data, full reload
@@ -782,6 +784,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     sessionStorage.removeItem('bw_session_key');
     sessionStorage.removeItem('bw_lock_timeout');
     localStorage.removeItem('bitwardenVaultData');
+    localStorage.removeItem('bw_cached_vault');
+    localStorage.removeItem('bw_cached_vault_email');
     // We intentionally do not remove bw-server-url, bw-server-env, or bw-email so the user doesn't have to re-type them on their personal device
     if (bluetoothDevice?.gatt?.connected) bluetoothDevice.gatt.disconnect();
     log('Logged out and cleared all local data.');
