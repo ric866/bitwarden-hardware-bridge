@@ -203,17 +203,16 @@ export async function syncBitwardenVaultApi(
       const pkBytes = await decryptBuffer(rawPrivateKey, symKey);
       if (!pkBytes) orgStatus = "DECRYPT_BUFFER_FAILED";
       else {
-        let rsaPrivateKey: CryptoKey | null = null;
-        try {
-          rsaPrivateKey = await window.crypto.subtle.importKey(
-            'pkcs8', pkBytes.buffer as ArrayBuffer, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt']
-          );
-        } catch(e) {
-          rsaPrivateKey = await window.crypto.subtle.importKey(
-            'pkcs8', pkBytes.buffer as ArrayBuffer, { name: 'RSA-OAEP', hash: 'SHA-1' }, false, ['decrypt']
-          ).catch(() => null);
-        }
-        if (!rsaPrivateKey) orgStatus = "IMPORT_KEY_FAILED";
+        let rsaPrivateKeySha256: CryptoKey | null = null;
+        let rsaPrivateKeySha1: CryptoKey | null = null;
+        rsaPrivateKeySha256 = await window.crypto.subtle.importKey(
+          'pkcs8', pkBytes.buffer as ArrayBuffer, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt']
+        ).catch(() => null);
+        rsaPrivateKeySha1 = await window.crypto.subtle.importKey(
+          'pkcs8', pkBytes.buffer as ArrayBuffer, { name: 'RSA-OAEP', hash: 'SHA-1' }, false, ['decrypt']
+        ).catch(() => null);
+        
+        if (!rsaPrivateKeySha256 && !rsaPrivateKeySha1) orgStatus = "IMPORT_KEY_FAILED";
         else {
 
           const orgs = syncData.profile.organizations || syncData.profile.Organizations || syncData.organizations || syncData.Organizations || [];
@@ -234,7 +233,11 @@ export async function syncBitwardenVaultApi(
                   } catch(e) {}
                 }
               } else {
-                orgSymKeyBytes = await decryptRsaBufferExtended(orgKeyStr, rsaPrivateKey);
+                const isSha1 = orgKeyStr.startsWith('4.') || orgKeyStr.startsWith('6.');
+                const keyToUse = isSha1 ? rsaPrivateKeySha1 : rsaPrivateKeySha256;
+                if (keyToUse) {
+                  orgSymKeyBytes = await decryptRsaBufferExtended(orgKeyStr, keyToUse);
+                }
               }
               
               if (!orgSymKeyBytes) orgStatus = `DECRYPT_ORG_KEY_FAILED_${orgKeyStr.split('.')[0]}`;
