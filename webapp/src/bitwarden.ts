@@ -39,6 +39,7 @@ export function parseBitwardenJson(jsonText: string): VaultData {
     });
 
     return { folders, items };
+
   } catch (err: any) {
     throw new Error(`Failed to parse Bitwarden JSON vault: ${err.message}`);
   }
@@ -161,6 +162,20 @@ export async function syncBitwardenVaultApi(
 
   const syncData = await syncRes.json();
   
+  const cacheLocalCheckbox = document.getElementById('bw-cache-local') as HTMLInputElement;
+  if (cacheLocalCheckbox && cacheLocalCheckbox.checked) {
+    localStorage.setItem('bw_cached_vault', JSON.stringify(syncData));
+    localStorage.setItem('bw_cached_vault_email', email);
+  } else if (cacheLocalCheckbox && !cacheLocalCheckbox.checked) {
+    localStorage.removeItem('bw_cached_vault');
+    localStorage.removeItem('bw_cached_vault_email');
+  }
+  
+  return await decryptVaultData(syncData, masterKeyBits, onProgress);
+}
+
+export async function decryptVaultData(syncData: any, masterKeyBits: ArrayBuffer, onProgress?: (msg: string) => void): Promise<VaultData> {
+
   if (onProgress) onProgress('Decrypting items locally...');
   let symKey: ArrayBuffer | null = null;
   if (syncData.profile && syncData.profile.key) {
@@ -338,6 +353,7 @@ export async function syncBitwardenVaultApi(
   return { folders, items };
 }
 
+
 export async function saveVaultItems(data: VaultData): Promise<void> {
   if (typeof localStorage !== 'undefined') {
     localStorage.setItem('bitwardenVaultData', JSON.stringify(data));
@@ -467,4 +483,23 @@ export async function decryptPassword(item: BitwardenVaultItem): Promise<string>
     return await decryptString(item.encryptedPassword, bytes.buffer);
   }
   return item.encryptedPassword;
+}
+
+export async function unlockCachedVault(password: string, onProgress?: (msg: string) => void): Promise<VaultData | null> {
+  const cachedDataRaw = localStorage.getItem('bw_cached_vault');
+  const cachedEmail = localStorage.getItem('bw_cached_vault_email');
+  
+  if (!cachedDataRaw || !cachedEmail) return null;
+  
+  let syncData;
+  try {
+    syncData = JSON.parse(cachedDataRaw);
+  } catch(e) {
+    return null;
+  }
+  
+  if (onProgress) onProgress('Deriving key locally...');
+  const { masterKeyBits } = await deriveMasterPasswordHash(cachedEmail, password);
+  
+  return await decryptVaultData(syncData, masterKeyBits, onProgress);
 }

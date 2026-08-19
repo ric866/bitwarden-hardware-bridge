@@ -2,7 +2,7 @@ import {
   EMPTY_VAULT_DATA,
   formatBitwardenPayload,
   parseBitwardenJson,
-  syncBitwardenVaultApi,
+  syncBitwardenVaultApi, unlockCachedVault,
   saveVaultItems,
   loadVaultItems,
   decryptPassword,
@@ -627,6 +627,22 @@ document.addEventListener('DOMContentLoaded', async () => {
     bwEmailInput.value = localStorage.getItem('bw-email')!;
   }
 
+  let isCachedMode = false;
+  if (localStorage.getItem('bw_cached_vault')) {
+    isCachedMode = true;
+    if (bwServerEnvSelect) bwServerEnvSelect.parentElement!.style.display = 'none';
+    if (bwEmailInput) bwEmailInput.parentElement!.style.display = 'none';
+    const totpGroup = document.getElementById('bw-totp-group');
+    if (totpGroup) totpGroup.style.display = 'none';
+    const cacheLocalCheck = document.getElementById('bw-cache-local') as HTMLInputElement;
+    if (cacheLocalCheck) {
+      cacheLocalCheck.checked = true;
+      cacheLocalCheck.parentElement!.style.display = 'none';
+    }
+    const syncBtn = document.getElementById('sync-api-btn');
+    if (syncBtn) syncBtn.textContent = 'Unlock Local Vault';
+  }
+
   // Trigger sync on enter
   bwPasswordInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -656,19 +672,28 @@ document.addEventListener('DOMContentLoaded', async () => {
     let is2fa = false;
 
     try {
-      const useProxy = (document.getElementById('bw-use-proxy') as HTMLInputElement)?.checked || false;
-      const data = await syncBitwardenVaultApi(env, serverUrl, useProxy, email, password, totpInput.value, (msg: string) => {
-        btn.textContent = msg;
-      });
-      
-      localStorage.setItem('bw-server-env', env);
-      localStorage.setItem('bw-server-url', serverUrl);
-      if (totpInput.value) {
-        localStorage.setItem('bw-requires-2fa', 'true');
+      let data;
+      if (isCachedMode) {
+        const res = await unlockCachedVault(password, (msg: string) => {
+          btn.textContent = msg;
+        });
+        if (!res) throw new Error('Local cache corrupted or missing.');
+        data = res;
       } else {
-        localStorage.removeItem('bw-requires-2fa');
+        const useProxy = (document.getElementById('bw-use-proxy') as HTMLInputElement)?.checked || false;
+        data = await syncBitwardenVaultApi(env, serverUrl, useProxy, email, password, totpInput.value, (msg: string) => {
+          btn.textContent = msg;
+        });
+        
+        localStorage.setItem('bw-server-env', env);
+        localStorage.setItem('bw-server-url', serverUrl);
+        if (totpInput.value) {
+          localStorage.setItem('bw-requires-2fa', 'true');
+        } else {
+          localStorage.removeItem('bw-requires-2fa');
+        }
+        localStorage.setItem('bw-email', email);
       }
-      localStorage.setItem('bw-email', email);
 
       currentVaultData = data;
       await saveVaultItems(data);

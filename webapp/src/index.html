@@ -27,28 +27,23 @@
         </div>
       </div>
       <div class="header-actions" style="display: flex; gap: 8px; align-items: center; position: relative;">
-        <button id="header-lock-btn" class="btn btn-secondary badge hidden" style="padding: 6px 10px;" title="Lock Vault & Clear Session">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-          </svg>
+        <button id="header-connect-btn" class="header-btn hidden" title="Reconnect BLE">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
         </button>
-        <button id="header-logout-btn" class="btn btn-secondary badge hidden" style="padding: 6px 10px;" title="Log Out">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line>
-          </svg>
+        <button id="header-sync-btn" class="header-btn hidden" title="Force Cloud Sync">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+        </button>
+        <button id="header-lock-btn" class="header-btn hidden" title="Lock Vault">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+        </button>
+        <button id="header-logout-btn" class="header-btn hidden" title="Logout & Clear Cache">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
         </button>
         <button id="log-toggle-btn" class="btn btn-secondary badge" style="padding: 6px 10px;" title="Activity Log">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="4 17 10 11 4 5"></polyline>
             <line x1="12" y1="19" x2="20" y2="19"></line>
           </svg>
-        </button>
-        <button id="header-connect-btn" class="btn btn-secondary badge disconnected hidden">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right: 4px;">
-            <path d="M6.5 6.5l11 11M17.5 6.5l-11 11"></path>
-            <path d="M12 2v20M12 2l5 5-5 5M12 22l5-5-5-5"></path>
-          </svg>
-          <span id="header-connect-text">Disconnected</span>
         </button>
         <!-- Activity Log Overlay -->
         <div id="log-overlay" class="console-overlay hidden" style="display: none; position: absolute; top: 100%; right: 0; margin-top: 8px; width: 320px; background: var(--card-bg); backdrop-filter: blur(16px); border: 1px solid var(--card-border); border-radius: var(--border-radius-md); padding: 12px; z-index: 100; box-shadow: 0 8px 32px rgba(0,0,0,0.3);">
@@ -104,6 +99,10 @@
             <div class="input-group" id="bw-totp-group" style="display: none;">
               <label for="bw-totp">Authenticator / 2FA Code</label>
               <input type="text" id="bw-totp" placeholder="6-digit code (if required)" autocomplete="one-time-code" maxlength="6">
+            </div>
+            <div class="input-group" style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
+              <input type="checkbox" id="bw-cache-local">
+              <label for="bw-cache-local" style="margin: 0; font-size: 0.9rem; color: var(--text-color);">Cache vault locally for offline use</label>
             </div>
             <div class="input-group">
               <label for="bw-lock-timeout">Vault Timeout (Lock After)</label>
