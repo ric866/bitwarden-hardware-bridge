@@ -1,5 +1,13 @@
 const path = require('path');
 const CopyPlugin = require('copy-webpack-plugin');
+const cp = require('child_process');
+
+let gitCommit = 'unknown';
+try {
+  gitCommit = cp.execSync('git rev-parse --short HEAD', { cwd: __dirname }).toString().trim();
+} catch (e) {
+  console.warn('Failed to get git commit:', e.message);
+}
 
 module.exports = {
   entry: {
@@ -51,7 +59,16 @@ module.exports = {
   plugins: [
     new CopyPlugin({
       patterns: [
-        { from: 'src/index.html', to: '.' },
+        { 
+          from: 'src/index.html', 
+          to: '.',
+          transform(content) {
+            return content.toString().replace(
+              '__GIT_COMMIT__',
+              gitCommit
+            );
+          }
+        },
         { from: 'src/app.css', to: '.' },
         { from: 'src/manifest.json', to: '.' },
         { from: 'src/sw.js', to: '.' }
