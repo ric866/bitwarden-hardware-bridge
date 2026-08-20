@@ -5,6 +5,7 @@ WORKDIR /app
 COPY . .
 # Enter the webapp directory to build
 WORKDIR /app/webapp
+RUN apk add --no-cache git && git config --global --add safe.directory *
 RUN npm ci
 RUN npm run build
 
